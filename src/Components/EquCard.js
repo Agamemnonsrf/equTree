@@ -349,7 +349,17 @@ const EquCardView = ({
                             onCancel={() => setRenaming(false)}
                         />
                     ) : (
-                        <span className="tab-label">{label}</span>
+                        <>
+                            <span className="tab-label">{label}</span>
+                            <button
+                                className="tab-rename-btn"
+                                onClick={() => setRenaming(true)}
+                                title={isRoot ? "Rename tree" : `Rename ${label}`}
+                                aria-label={isRoot ? "Rename tree" : `Rename ${label}`}
+                            >
+                                <Icon name="pencil" />
+                            </button>
+                        </>
                     )}
                     {result.unused && (
                         <span className="badge">

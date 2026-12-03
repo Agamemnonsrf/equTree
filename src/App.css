@@ -894,6 +894,49 @@ textarea {
     color: var(--plot-link);
 }
 
+/* pencil next to the name: renames without the right-click menu. Faint
+   until the tab is hovered so it doesn't crowd the name. */
+.tab-rename-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    margin: 0 -4px 0 -3px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+    opacity: 0.55;
+    transition: opacity var(--fast) var(--ease), color var(--fast) var(--ease),
+        background-color var(--fast) var(--ease);
+}
+
+.tab-rename-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+.drag-handle:hover .tab-rename-btn,
+.tab-rename-btn:focus-visible {
+    opacity: 1;
+    color: var(--text-muted);
+}
+
+.tab-rename-btn:hover {
+    color: var(--accent);
+    background-color: var(--field-bg);
+}
+
+@media (hover: none) {
+    .tab-rename-btn {
+        opacity: 1;
+    }
+}
+
 .link-port {
     width: 11px;
     height: 11px;
