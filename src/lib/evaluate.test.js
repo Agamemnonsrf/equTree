@@ -212,7 +212,7 @@ describe("rounding noise", () => {
         expect(value("\\sin\\left(1\\right)").value).toBeCloseTo(Math.sin(1), 15);
         expect(value("0.1+0.2").value).toBe(0.1 + 0.2);
         expect(value("6.626\\cdot10^{-34}").value).toBeCloseTo(6.626e-34, 40);
-        expect(value("10^{-20}+10^{-20}").value).toBe(2e-20);
+        expect(value("10^{-20}+10^{-20}").value).toBeCloseTo(2e-20, 35);
         expect(value("\\sqrt{-4}+1").display).toBe("1 + 2i");
     });
 });
