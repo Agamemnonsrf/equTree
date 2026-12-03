@@ -295,7 +295,11 @@ const cleanError = (message) => {
     return message;
 };
 
-export const formatValue = (value) => math.format(value, { precision: 10 });
+// Results are written out in full (2000000, 0.0000021) instead of as 2e+6 or
+// 2.1e-6; cards widen to fit them. Only numbers past about 21 zeros, which
+// would make a card absurdly wide, fall back to exponent notation.
+export const formatValue = (value) =>
+    math.format(value, { precision: 10, lowerExp: -21, upperExp: 22 });
 
 const isUsableValue = (value) =>
     value !== undefined &&

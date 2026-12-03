@@ -998,6 +998,17 @@ textarea {
     overflow-wrap: anywhere;
 }
 
+/* a value stays on one line; the card widens to fit it (see EquCard) */
+.result-value {
+    white-space: nowrap;
+}
+
+/* EquCard turns this on while the card eases to a new width */
+.equ-card.equ-card-resizing {
+    transition: box-shadow var(--medium) var(--ease), background-color var(--medium) var(--ease),
+        width 180ms var(--ease);
+}
+
 .result-value {
     font-weight: 500;
 }

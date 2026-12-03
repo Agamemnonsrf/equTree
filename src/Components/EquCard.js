@@ -69,19 +69,56 @@ const EquCardView = ({
     const [dragging, setDragging] = React.useState(false);
     const toggleOnModClick = useModClickSelect(node.id, actions);
 
+    // the card's width as last laid out, which is where a resize starts from
+    const lastWidthRef = React.useRef(null);
+
     // Report the card's (and its tab's) size so connectors and layout can
     // use it.
     React.useLayoutEffect(() => {
         const el = cardRef.current;
         const tab = tabRef.current;
-        const report = () =>
+        const report = () => {
+            lastWidthRef.current = el.offsetWidth;
             actions.reportSize(node.id, el.offsetWidth, el.offsetHeight, tab.offsetWidth);
+        };
         report();
         const observer = new ResizeObserver(report);
         observer.observe(el);
         observer.observe(tab);
         return () => observer.disconnect();
     }, [node.id, actions]);
+
+    // When the result or the equation changes the card's width (a long value
+    // like 0.0000021), ease to the new width instead of jumping. The card is
+    // pinned at its old width and then let go to the new one with a short
+    // CSS transition; connectors follow along through the size reports.
+    React.useLayoutEffect(() => {
+        const el = cardRef.current;
+        const from = lastWidthRef.current;
+        el.classList.remove("equ-card-resizing");
+        el.style.width = "";
+        const to = el.offsetWidth;
+        if (from === null || Math.abs(to - from) < 1) return;
+
+        el.style.width = `${from}px`;
+        el.getBoundingClientRect(); // apply the old width before the transition starts
+        el.classList.add("equ-card-resizing");
+        el.style.width = `${to}px`;
+
+        const settle = () => {
+            el.classList.remove("equ-card-resizing");
+            el.style.width = "";
+        };
+        const onEnd = (e) => {
+            if (e.target === el && e.propertyName === "width") settle();
+        };
+        el.addEventListener("transitionend", onEnd);
+        const fallback = setTimeout(settle, 400); // in case transitionend never fires
+        return () => {
+            el.removeEventListener("transitionend", onEnd);
+            clearTimeout(fallback);
+        };
+    }, [result.display, result.error, node.latex]);
 
     // Keep touches on a card from panning the canvas; mouse presses are
     // stopped through onMouseDown below.
