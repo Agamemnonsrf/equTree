@@ -2,6 +2,7 @@ import React from "react";
 import uuid from "react-uuid";
 import { Context } from "../context/context";
 import { dependsOn, getSubtreeIds, inputsOf } from "../lib/tree";
+import { DEFAULT_SETTINGS, legacySettings, normalizeSettings } from "../lib/settings";
 
 export { getSubtreeIds };
 
@@ -21,6 +22,7 @@ export { getSubtreeIds };
 //                    x, y, w, h } },
 // (see lib/plot.js; a plot's `extra` cards were dragged onto it to be drawn too)
 //   view: { scale, positionX, positionY } | null,
+//   settings: { calculus, theme, background, ... } (see lib/settings.js),
 // }
 // w/h on cards are optional sizes set by the resize handle; content can still
 // make a card bigger. `links` let a card use other cards' values on top of its
@@ -39,7 +41,13 @@ const makeNode = (fields) => ({
     ...fields,
 });
 
-export const emptyDoc = () => ({ trees: [], nodes: {}, plots: {}, view: null });
+export const emptyDoc = (settings = DEFAULT_SETTINGS) => ({
+    trees: [],
+    nodes: {},
+    plots: {},
+    view: null,
+    settings: normalizeSettings(settings),
+});
 
 export const createExampleDoc = () => {
     const treeId = uuid();
@@ -150,13 +158,14 @@ const pruneLinks = (nodes) => {
     return pruned;
 };
 
-const normalizeDoc = (doc) => {
+const normalizeDoc = (doc, fallbackSettings) => {
     const nodes = pruneLinks(doc.nodes);
     return {
         trees: doc.trees,
         nodes,
         plots: prunePlots(doc.plots, nodes),
         view: doc.view || null,
+        settings: normalizeSettings(doc.settings, fallbackSettings),
     };
 };
 
@@ -183,14 +192,15 @@ export const loadAppState = () => {
         saved.canvases.every((c) => isValidDoc(saved.docs[c.id]))
     ) {
         const docs = {};
-        saved.canvases.forEach((c) => (docs[c.id] = normalizeDoc(saved.docs[c.id])));
+        const fallback = legacySettings();
+        saved.canvases.forEach((c) => (docs[c.id] = normalizeDoc(saved.docs[c.id], fallback)));
         const activeId = docs[saved.activeId] ? saved.activeId : saved.canvases[0].id;
         return { canvases: saved.canvases, activeId, docs };
     }
     // saves from before canvases existed hold a single doc
     const legacy = readJson(LEGACY_KEY);
-    if (isValidDoc(legacy)) return singleCanvas(normalizeDoc(legacy));
-    return singleCanvas(createExampleDoc());
+    if (isValidDoc(legacy)) return singleCanvas(normalizeDoc(legacy, legacySettings()));
+    return singleCanvas({ ...createExampleDoc(), settings: legacySettings() });
 };
 
 export const getTreeIds = (doc, treeId) => {
@@ -386,6 +396,28 @@ export const docReducer = (doc, action) => {
             return { ...doc, plots: withoutKeys(doc.plots, [action.id]) };
         case "SET_VIEW":
             return { ...doc, view: action.view };
+        case "SET_SETTINGS":
+            return { ...doc, settings: normalizeSettings({ ...doc.settings, ...action.changes }) };
+        // New trees, cards and plots from the clipboard (see lib/clipboard.js).
+        case "PASTE":
+            return {
+                ...doc,
+                trees: [...doc.trees, ...action.trees],
+                nodes: { ...doc.nodes, ...action.nodes },
+                plots: { ...doc.plots, ...action.plots },
+            };
+        // Deletes cards (with everything below them; a root takes its whole
+        // tree) and plots, as one step.
+        case "REMOVE_ITEMS":
+            return action.ids.reduce((next, id) => {
+                const node = next.nodes[id];
+                if (node) {
+                    return node.parent === null
+                        ? docReducer(next, { type: "REMOVE_TREE", treeId: node.treeId })
+                        : docReducer(next, { type: "REMOVE_NODE", id });
+                }
+                return next.plots[id] ? docReducer(next, { type: "REMOVE_PLOT", id }) : next;
+            }, doc);
         default:
             return doc;
     }
@@ -397,7 +429,7 @@ export const appReducer = (app, action) => {
             return {
                 canvases: [...app.canvases, { id: action.id, name: action.name }],
                 activeId: action.id,
-                docs: { ...app.docs, [action.id]: emptyDoc() },
+                docs: { ...app.docs, [action.id]: emptyDoc(action.settings) },
             };
         case "REMOVE_CANVAS": {
             if (app.canvases.length <= 1) return app;
@@ -434,7 +466,7 @@ export const appReducer = (app, action) => {
 //
 // Wraps appReducer with past/future stacks of app snapshots. Each entry
 // remembers which canvas changed, so undo shows that canvas. Pan/zoom views
-// aren't part of history: undoing keeps every canvas's current view.
+// and canvas settings aren't part of history: undoing keeps them as they are.
 //
 // Continuous edits become a single step: everything between BEGIN_GROUP and
 // END_GROUP (a drag or a resize), and a burst of typing in one equation.
@@ -443,7 +475,7 @@ const HISTORY_LIMIT = 200;
 const TYPING_PAUSE = 1000;
 
 // Actions that change nothing worth undoing.
-const NOT_UNDOABLE = new Set(["SET_VIEW", "SWITCH_CANVAS"]);
+const NOT_UNDOABLE = new Set(["SET_VIEW", "SWITCH_CANVAS", "SET_SETTINGS"]);
 
 const keepViews = (snapshot, current) => ({
     ...snapshot,
@@ -461,7 +493,7 @@ const keepViews = (snapshot, current) => ({
                     ];
                 })
             );
-            return [id, { ...doc, view: now.view, plots }];
+            return [id, { ...doc, view: now.view, settings: now.settings, plots }];
         })
     ),
 });

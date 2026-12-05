@@ -3,6 +3,7 @@ import { usePointerDrag } from "../hooks/usePointerDrag";
 import { DEFAULT_PLOT_SIZE, MIN_PLOT_SIZE } from "../lib/layout";
 import { buildPlot, formatNumber, formatTick, niceTicks, valuesAt, zoomView } from "../lib/plot";
 import { Dropdown } from "./Dropdown";
+import { useModClickSelect } from "./EquCard";
 import { Icon } from "./Icons";
 import { ResizeHandle } from "./ResizeHandle";
 
@@ -46,7 +47,7 @@ const Slider = ({ slider, onChange }) => {
     const shown = slider.value === null ? 0 : Number(slider.value.toPrecision(4));
     return (
         <div className={`slider-row ${slider.changed ? "changed" : ""}`}>
-            <span className="slider-label" title={slider.label}>
+            <span className="slider-label">
                 {slider.label}
                 {slider.changed && (
                     <span className="slider-base">card: {formatNumber(slider.base)}</span>
@@ -70,7 +71,6 @@ const Slider = ({ slider, onChange }) => {
                 className="icon-btn icon-btn-small slider-reset"
                 onClick={() => onChange(undefined)}
                 disabled={!slider.changed}
-                title={`Back to the card's value (${formatNumber(slider.base)})`}
                 aria-label={`Reset ${slider.label}`}
             >
                 ↺
@@ -103,7 +103,17 @@ const linePath = (xs, ys, toX, toY, span) => {
  * too. Drag the chart to pan, scroll to zoom around the pointer (Shift: only
  * x, Alt: only y), double-click to fit.
  */
-const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, actions }) => {
+const PlotCardView = ({
+    plot,
+    targetLabel,
+    signature,
+    highlighted,
+    selected: isSelected,
+    flash,
+    groupDragging,
+    linkState,
+    actions,
+}) => {
     const anchorRef = React.useRef(null);
     const cardRef = React.useRef(null);
     const chartRef = React.useRef(null);
@@ -111,6 +121,7 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
     const [chart, setChart] = React.useState({ w: 400, h: 200 });
     const [hover, setHover] = React.useState(null); // { x, px, py } in chart pixels
     const [dragging, setDragging] = React.useState(false);
+    const toggleOnModClick = useModClickSelect(plot.id, actions);
     // the view while panning or zooming, before it's saved to the plot
     const [liveView, setLiveView] = React.useState(null);
 
@@ -149,14 +160,31 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
             setDragging(true);
             actions.setMoving("drag", true);
             actions.beginGesture();
-            return { x: plot.x, y: plot.y, scale: actions.getScale() };
+            const scale = actions.getScale();
+            // a selected plot takes the rest of the selection along
+            const ids = actions.selectionToDrag(plot.id);
+            if (!ids) return { x: plot.x, y: plot.y, scale };
+            actions.setGroupDrag(ids);
+            return { scale, starts: actions.positionsOf(ids) };
         },
-        onMove: (dx, dy, e, start) =>
-            actions.moveItem(plot.id, start.x + dx / start.scale, start.y + dy / start.scale),
-        onEnd: () => {
+        onMove: (dx, dy, e, start) => {
+            const mx = dx / start.scale;
+            const my = dy / start.scale;
+            if (!start.starts) {
+                actions.moveItem(plot.id, start.x + mx, start.y + my);
+                return;
+            }
+            const positions = {};
+            Object.entries(start.starts).forEach(([id, p]) => {
+                positions[id] = { x: p.x + mx, y: p.y + my };
+            });
+            actions.moveItems(positions);
+        },
+        onEnd: (e, start) => {
             setDragging(false);
             actions.setMoving("drag", false);
             actions.endGesture();
+            if (start.starts) actions.setGroupDrag(null);
         },
     });
 
@@ -183,6 +211,25 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
     // read by the wheel listener, which is attached once
     const latest = React.useRef();
     latest.current = { domain, width, height, innerW, innerH, liveView };
+
+    // Resizing the plot shows more or less of the graph at the same scale
+    // (like resizing a graphing calculator's window), rather than stretching
+    // the curve to the new shape. The center stays put.
+    const resizing = React.useRef(false);
+    const lastSize = React.useRef(null);
+    React.useEffect(() => {
+        const previous = lastSize.current;
+        lastSize.current = { w: innerW, h: innerH };
+        if (!resizing.current || !previous || !domain || liveView) return;
+        if (previous.w === innerW && previous.h === innerH) return;
+        const cx = (domain.x0 + domain.x1) / 2;
+        const cy = (domain.y0 + domain.y1) / 2;
+        const halfW = ((domain.x1 - domain.x0) / 2) * (innerW / previous.w);
+        const halfH = ((domain.y1 - domain.y0) / 2) * (innerH / previous.h);
+        actions.setPlotView(plot.id, { x0: cx - halfW, x1: cx + halfW, y0: cy - halfH, y1: cy + halfH });
+        // only the size matters here; the domain is read as it is now
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [innerW, innerH]);
 
     const commitView = React.useCallback(
         (next) => {
@@ -410,10 +457,7 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
 
     const first = model.lines && model.lines[0];
     const readout = first ? (
-        <span
-            className="plot-readout"
-            title={`The dot: ${model.xLabel} at its card's value${changedSliders > 0 ? ", with the held values" : ""}`}
-        >
+        <span className="plot-readout">
             <span className="muted">● </span>
             {`${model.xLabel} = ${formatNumber(model.current.x)} → ${first.label} = ${formatNumber(model.current.ys[0])}`}
             {changedSliders > 0 && <span className="muted"> (held values)</span>}
@@ -435,11 +479,15 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                     highlighted && "equ-card-highlighted",
                     dragging && "equ-card-dragging",
                     linkState && `equ-card-link-${linkState}`,
+                    groupDragging && "equ-card-group-dragging",
+                    isSelected && "item-selected",
+                    flash && "item-flash",
                 ]
                     .filter(Boolean)
                     .join(" ")}
                 ref={cardRef}
                 data-plot-id={plot.id}
+                onPointerDownCapture={toggleOnModClick}
                 style={{
                     width: plot.w || DEFAULT_PLOT_SIZE.w,
                     minHeight: plot.h || DEFAULT_PLOT_SIZE.h,
@@ -449,7 +497,6 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                     className="equCard-varBox drag-handle"
                     ref={tabRef}
                     onPointerDown={startDrag}
-                    title="Drag to move · drop a card's ● here to draw it too"
                 >
                     <Icon name="grip" className="tab-icon" />
                     <Icon name="chart" className="tab-icon tab-icon-chart" />
@@ -465,7 +512,6 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                                 options={model.candidates}
                                 onChange={setX}
                                 label="x-axis"
-                                title="Any plain-number input of the equation or of a card dropped here"
                             />
                         </div>
                     )}
@@ -512,24 +558,14 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                                         className="legend-toggle"
                                         onClick={() => toggleLine(option.id)}
                                         aria-pressed={on}
-                                        title={
-                                            !option.uses
-                                                ? `Doesn't use ${model.xLabel}, so it has no line against it`
-                                                : option.kind === "extra"
-                                                ? "Dropped onto this plot"
-                                                : option.kind === "target"
-                                                ? "The plotted equation"
-                                                : `Uses ${model.xLabel} on its way to ${targetLabel}`
-                                        }
                                     >
-                                        <span className="legend-swatch" style={{ borderColor: colorVar(option.color) }} />
+                                        <span className="legend-swatch" style={{ backgroundColor: colorVar(option.color) }} />
                                         {option.label}
                                     </button>
                                     {option.kind === "extra" && (
                                         <button
                                             className="legend-remove"
                                             onClick={() => actions.removePlotLine(plot.id, option.id)}
-                                            title={`Stop drawing ${option.label} here`}
                                             aria-label={`Stop drawing ${option.label} here`}
                                         >
                                             ×
@@ -581,24 +617,24 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                 <div className="plot-footer">
                     {readout}
                     <div className="plot-buttons">
-                        <button className="icon-btn icon-btn-small" onClick={() => zoomBy(1 / ZOOM_STEP)} title="Zoom in">
+                        <button className="icon-btn icon-btn-small" onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Zoom in">
                             +
                         </button>
-                        <button className="icon-btn icon-btn-small" onClick={() => zoomBy(ZOOM_STEP)} title="Zoom out">
+                        <button className="icon-btn icon-btn-small" onClick={() => zoomBy(ZOOM_STEP)} aria-label="Zoom out">
                             −
                         </button>
                         <button
                             className="icon-btn icon-btn-small plot-fit"
                             onClick={() => commitView(null)}
                             disabled={!plot.view && !liveView}
-                            title="Fit to the lines"
+                            aria-label="Fit to the lines"
                         >
                             Fit
                         </button>
                         <button
                             className="icon-btn icon-btn-danger"
                             onClick={() => actions.confirmRemovePlot(plot.id)}
-                            title="Remove plot"
+                            aria-label="Remove plot"
                         >
                             <Icon name="trash" />
                         </button>
@@ -611,8 +647,17 @@ const PlotCardView = ({ plot, targetLabel, signature, highlighted, linkState, ac
                     getScale={actions.getScale}
                     onResize={(w, h) => actions.resizeItem(plot.id, w, h)}
                     onReset={() => actions.resizeItem(plot.id, null, null)}
-                    onStart={actions.beginGesture}
-                    onEnd={actions.endGesture}
+                    onStart={() => {
+                        resizing.current = true;
+                        actions.beginGesture();
+                    }}
+                    onEnd={() => {
+                        actions.endGesture();
+                        // the last size change may land after the release
+                        requestAnimationFrame(() => {
+                            resizing.current = false;
+                        });
+                    }}
                 />
             </div>
         </div>

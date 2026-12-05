@@ -21,7 +21,8 @@ export const InlineRename = ({ initial, validate, onCommit, onCancel, className 
             autoFocus
             value={value}
             size={Math.max(4, value.length + 1)}
-            title={error}
+            aria-invalid={Boolean(error)}
+            aria-label={error || "Name"}
             onFocus={(e) => e.target.select()}
             onChange={(e) => setValue(e.target.value)}
             onBlur={commit}

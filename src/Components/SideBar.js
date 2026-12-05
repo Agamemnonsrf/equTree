@@ -81,51 +81,20 @@ const ListItem = ({
     );
 };
 
-const THEMES = [
-    ["light", "Light"],
-    ["system", "System"],
-    ["dark", "Dark"],
-];
-
-const LINE_STYLES = [
-    ["normal", "Normal"],
-    ["bold", "Bold"],
-];
-
-const LINE_SHAPES = [
-    ["curved", "Curved"],
-    ["angled", "Angled"],
-];
-
+// What the sidebar holds: canvases, view controls, trees and help. Shown at
+// the side, or (popped out) in a panel that opens from the toolbar.
 // Memoized and fed by props (rather than the shared context) so it doesn't
 // re-render on every frame while cards are dragged.
-export const SideBar = React.memo(function SideBar({
+export const SidebarSections = React.memo(function SidebarSections({
     canvases,
     activeCanvasId,
     trees,
     results,
-    scale,
-    showMinimap,
-    setShowMinimap,
     setHighlightedTreeId,
-    themePreference,
-    setThemePreference,
-    lineStyle,
-    setLineStyle,
-    lineShape,
-    setLineShape,
-    calculus,
-    setCalculus,
     actions,
 }) {
-
     return (
-        <aside className="sidebar">
-            <div className="sidebar-header">
-                <img src={`${process.env.PUBLIC_URL}/equtree.png`} alt="" />
-                <h1>EquTree</h1>
-            </div>
-
+        <>
             <section className="sidebar-section">
                 <div className="section-head">
                     <h2>Canvases</h2>
@@ -143,6 +112,12 @@ export const SideBar = React.memo(function SideBar({
                                 detail={
                                     <span className="list-item-detail">
                                         {count} {count === 1 ? "tree" : "trees"}
+                                        {canvas.calculus && (
+                                            <span className="calculus-badge" title="Calculus mode is on in this canvas">
+                                                <Icon name="integral" />
+                                                calculus
+                                            </span>
+                                        )}
                                     </span>
                                 }
                                 active={canvas.id === activeCanvasId}
@@ -155,135 +130,6 @@ export const SideBar = React.memo(function SideBar({
                         );
                     })}
                 </ul>
-            </section>
-
-            <section className="sidebar-section">
-                <h2>View</h2>
-                <div className="zoom-controls">
-                    <button className="btn" onClick={actions.zoomOut} title="Zoom out">
-                        −
-                    </button>
-                    <button className="btn zoom-level" onClick={actions.resetZoom} title="Reset to 100%">
-                        {Math.round(scale * 100)}%
-                    </button>
-                    <button className="btn" onClick={actions.zoomIn} title="Zoom in">
-                        +
-                    </button>
-                </div>
-                <div className="button-row">
-                    <button className="btn" onClick={actions.fitAll}>
-                        Fit all
-                    </button>
-                    <button className="btn" onClick={actions.tidy} title="Arrange every tree neatly">
-                        Tidy layout
-                    </button>
-                </div>
-                <label className="toggle">
-                    <input
-                        type="checkbox"
-                        checked={showMinimap}
-                        onChange={(e) => setShowMinimap(e.target.checked)}
-                    />
-                    Minimap
-                </label>
-                <div className="segmented" role="radiogroup" aria-label="Theme">
-                    {THEMES.map(([value, label]) => (
-                        <button
-                            key={value}
-                            role="radio"
-                            aria-checked={themePreference === value}
-                            className={themePreference === value ? "on" : ""}
-                            onClick={() => setThemePreference(value)}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
-                <div className="setting-row">
-                    <span>Lines</span>
-                    <div className="segmented segmented-small" role="radiogroup" aria-label="Line style">
-                        {LINE_STYLES.map(([value, label]) => (
-                            <button
-                                key={value}
-                                role="radio"
-                                aria-checked={lineStyle === value}
-                                className={lineStyle === value ? "on" : ""}
-                                onClick={() => setLineStyle(value)}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                <div className="setting-row">
-                    <span>Shape</span>
-                    <div className="segmented segmented-small" role="radiogroup" aria-label="Line shape">
-                        {LINE_SHAPES.map(([value, label]) => (
-                            <button
-                                key={value}
-                                role="radio"
-                                aria-checked={lineShape === value}
-                                className={lineShape === value ? "on" : ""}
-                                onClick={() => setLineShape(value)}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </section>
-
-            <section className="sidebar-section">
-                <div className="setting-row setting-row-first">
-                    <span>Calculus mode</span>
-                    <div className="segmented segmented-small" role="radiogroup" aria-label="Calculus mode">
-                        {[
-                            ["off", "Off"],
-                            ["on", "On"],
-                        ].map(([value, label]) => (
-                            <button
-                                key={value}
-                                role="radio"
-                                aria-checked={(value === "on") === calculus}
-                                className={(value === "on") === calculus ? "on" : ""}
-                                onClick={() => setCalculus(value)}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                {calculus && (
-                    <div className="calculus-help">
-                        <p className="sidebar-muted">Type these in any equation:</p>
-                        <dl>
-                            <dt>d/dx</dt>
-                            <dd>
-                                derivative: <code>d/dx</code> then what to differentiate, or{" "}
-                                <code>dΦ/dt</code> for a card. It's taken at the value of the
-                                card named x (or t), through the whole tree.
-                            </dd>
-                            <dt>int</dt>
-                            <dd>
-                                integral: fill in both limits (they can be <code>infty</code>), then
-                                end with <code>dx</code>
-                            </dd>
-                            <dt>sum, prod</dt>
-                            <dd>
-                                Σ, ∏: <code>n=1</code> below, the end above (sums can go to{" "}
-                                <code>infty</code>)
-                            </dd>
-                            <dt>lim</dt>
-                            <dd>
-                                limit: type <code>lim</code>, then <code>_</code> and{" "}
-                                <code>x-&gt;0</code> (or <code>x-&gt;infty</code>), press → and write
-                                the expression
-                            </dd>
-                            <dt>d^2/dx^2</dt>
-                            <dd>higher derivatives, up to the 4th</dd>
-                        </dl>
-                    </div>
-                )}
             </section>
 
             <section className="sidebar-section">
@@ -352,10 +198,21 @@ export const SideBar = React.memo(function SideBar({
                         root that moves the whole tree.
                     </li>
                     <li>
+                        Hover a card's name to light up every card it's computed from. In a
+                        locked card, hover a variable to find the card it comes from.
+                    </li>
+                    <li>
                         The chart button graphs an equation against one of its plain-number
                         inputs, with the others as "what if" sliders. Drop any card's{" "}
                         <b>●</b> onto a graph to draw it there too.
                         Drag a plot to pan it, scroll to zoom, double-click to fit.
+                    </li>
+                    <li>
+                        Turn on <b>Select</b> in the toolbar (or press <b>S</b>), or hold{" "}
+                        <b>Shift</b>, and drag on the empty canvas to select several cards (
+                        <b>Ctrl+click</b> adds one). Drag them together, copy them with{" "}
+                        <b>Ctrl+C</b> and paste at the mouse with <b>Ctrl+V</b>, on any canvas.
+                        Right-click a root to copy its whole tree.
                     </li>
                     <li>
                         Right-click a card, plot or the canvas for more actions.{" "}
@@ -368,6 +225,49 @@ export const SideBar = React.memo(function SideBar({
                     in this browser.
                 </p>
             </details>
+        </>
+    );
+});
+
+// The sidebar docked at the side. Hiding it slides it away first, and when
+// it comes back (`entering`) it slides in; while sliding it floats over the
+// canvas, which already has its final width, so only a transform animates.
+export const SideBar = React.memo(function SideBar({ onPopOut, onHide, entering, onEntered, ...sections }) {
+    const [closing, setClosing] = React.useState(false);
+    return (
+        <aside
+            className={`sidebar ${closing ? "is-closing" : entering ? "is-opening" : ""}`}
+            onAnimationEnd={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.animationName === "sidebar-slide-out") onHide();
+                if (e.animationName === "sidebar-slide-in") onEntered();
+            }}
+        >
+            <div className="sidebar-header">
+                <img src={`${process.env.PUBLIC_URL}/equtree.png`} alt="" />
+                <h1>EquTree</h1>
+                <div className="sidebar-header-buttons">
+                    <button
+                        className="icon-btn"
+                        onClick={onPopOut}
+                        title="Pop out into the toolbar"
+                        aria-label="Pop out into the toolbar"
+                    >
+                        <Icon name="popout" />
+                    </button>
+                    <button
+                        className="icon-btn"
+                        onClick={() => setClosing(true)}
+                        title="Hide the sidebar"
+                        aria-label="Hide the sidebar"
+                    >
+                        <Icon name="collapse" />
+                    </button>
+                </div>
+            </div>
+            <div className="sidebar-scroll">
+                <SidebarSections {...sections} />
+            </div>
         </aside>
     );
 });

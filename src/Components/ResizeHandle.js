@@ -27,7 +27,6 @@ export const ResizeHandle = ({ targetRef, min, getScale, onResize, onReset, onSt
             className="resize-handle"
             onPointerDown={onPointerDown}
             onDoubleClick={onReset}
-            title="Drag to resize · double-click for automatic size"
         />
     );
 };

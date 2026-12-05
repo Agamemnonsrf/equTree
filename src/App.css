@@ -23,6 +23,8 @@
     --accent-soft: rgba(66, 133, 244, 0.14);
     --accent-glow: rgba(66, 133, 244, 0.9);
     --danger: rgb(210, 40, 40);
+    --danger-soft: rgba(210, 40, 40, 0.08);
+    --danger-line: rgba(210, 40, 40, 0.25);
     --danger-glow: rgba(255, 0, 0, 1);
     --success: rgb(34, 160, 90);
     --success-glow: rgba(34, 160, 90, 0.7);
@@ -37,6 +39,12 @@
     --label-bg: #ffffff;
     --label-border: rgba(0, 0, 0, 0.18);
     --plot-link: rgb(140, 90, 230);
+    /* plot lines on the canvas (line, moving dots, track opacity), kept apart
+       from --plot-link so a background can retune them without touching the
+       purple inside the plot cards */
+    --plot-line: var(--plot-link);
+    --plot-flow: var(--plot-link);
+    --plot-track: 0.45;
     --plot-grid: rgba(0, 0, 0, 0.07);
     --plot-axis: rgba(0, 0, 0, 0.35);
     --mq-empty: rgba(0, 0, 0, 0.12);
@@ -76,6 +84,8 @@
     --accent-soft: rgba(110, 165, 255, 0.18);
     --accent-glow: rgba(110, 165, 255, 0.85);
     --danger: rgb(240, 90, 90);
+    --danger-soft: rgba(240, 90, 90, 0.13);
+    --danger-line: rgba(240, 90, 90, 0.32);
     --danger-glow: rgba(240, 60, 60, 0.9);
     --success: rgb(70, 200, 120);
     --success-glow: rgba(70, 200, 120, 0.6);
@@ -110,6 +120,7 @@ body {
 /* ---------- Layout ---------- */
 
 .app {
+    position: relative;
     display: flex;
     height: 100vh;
     width: 100vw;
@@ -126,9 +137,18 @@ body {
 
 /* ---------- Buttons ---------- */
 
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
 .btn {
     font-family: "Rubik", sans-serif;
     font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
     color: var(--text);
     border: none;
     border-radius: 30px;
@@ -179,7 +199,7 @@ body {
     width: 260px;
     flex-shrink: 0;
     height: 100vh;
-    overflow-y: auto;
+    overflow: hidden;
     background-color: var(--sidebar-bg);
     color: var(--text);
     box-shadow: 0 0 8px rgba(0, 0, 0, 0.35);
@@ -447,17 +467,17 @@ body {
 
 /* Bigger than the canvas by a few cells so it can be shifted by up to one
    cell (see Canvas.js) without showing an edge. */
+/* Shifted by the canvas in steps of five cells (see Canvas.js), so it's that
+   much bigger than the canvas on every side. */
 .canvas-grid {
+    --cell: 40px;
     position: absolute;
     left: 0;
     top: 0;
-    width: calc(100% + 200px);
-    height: calc(100% + 200px);
+    width: calc(100% + 1000px);
+    height: calc(100% + 1000px);
     pointer-events: none;
     will-change: transform;
-    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
-        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-    background-size: 40px 40px;
 }
 
 /* while panning, zooming or dragging, move the content as one composited
@@ -479,6 +499,14 @@ body {
 
 .canvas-wrapper:active {
     cursor: grabbing;
+}
+
+/* selection mode, or Shift held: a crosshair for drawing the selection */
+.canvas-selecting .canvas-wrapper,
+.canvas-selecting .canvas-wrapper:active,
+.canvas.shift-held .canvas-wrapper,
+.canvas.shift-held .canvas-wrapper:active {
+    cursor: crosshair;
 }
 
 .canvas-linking,
@@ -684,15 +712,14 @@ body {
 }
 
 .connector-plot .connector-path {
-    stroke: var(--plot-link);
-    stroke-width: 3;
+    stroke: var(--plot-line);
     stroke-dasharray: 0.012 0.012;
     stroke-linecap: butt;
     animation: none;
 }
 
 .connector-plot .connector-arrow {
-    fill: var(--plot-link);
+    fill: var(--plot-line);
 }
 
 .connector-preview path {
@@ -777,12 +804,12 @@ body {
 }
 
 .equ-card-locked {
-    cursor: grab;
+    cursor: move;
 }
 
 .equ-card-dragging,
 .equ-card-dragging * {
-    cursor: grabbing !important;
+    cursor: move !important;
 }
 
 .equ-card-dragging {
@@ -833,7 +860,7 @@ body {
 }
 
 .drag-handle {
-    cursor: grab;
+    cursor: move;
     touch-action: none;
 }
 
@@ -865,49 +892,6 @@ body {
 
 .drag-handle:hover .tab-icon-chart {
     color: var(--plot-link);
-}
-
-/* pencil next to the name: renames without the right-click menu. Faint
-   until the tab is hovered so it doesn't crowd the name. */
-.tab-rename-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    flex-shrink: 0;
-    margin: 0 -4px 0 -3px;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-faint);
-    cursor: pointer;
-    opacity: 0.55;
-    transition: opacity var(--fast) var(--ease), color var(--fast) var(--ease),
-        background-color var(--fast) var(--ease);
-}
-
-.tab-rename-btn svg {
-    width: 13px;
-    height: 13px;
-}
-
-.drag-handle:hover .tab-rename-btn,
-.tab-rename-btn:focus-visible {
-    opacity: 1;
-    color: var(--text-muted);
-}
-
-.tab-rename-btn:hover {
-    color: var(--accent);
-    background-color: var(--field-bg);
-}
-
-@media (hover: none) {
-    .tab-rename-btn {
-        opacity: 1;
-    }
 }
 
 .link-port {
@@ -1010,18 +994,8 @@ body {
     text-align: center;
     font-size: 20px;
     min-height: 26px;
-    word-break: break-all;
-}
-
-/* a value stays on one line; the card widens to fit it (see EquCard) */
-.result-value {
-    white-space: nowrap;
-}
-
-/* EquCard turns this on while the card eases to a new width */
-.equ-card.equ-card-resizing {
-    transition: box-shadow var(--medium) var(--ease), background-color var(--medium) var(--ease),
-        width 180ms var(--ease);
+    /* long numbers may break anywhere; words only when nothing else fits */
+    overflow-wrap: anywhere;
 }
 
 .result-value {
@@ -1514,9 +1488,16 @@ body {
 }
 
 .legend-swatch {
+    flex-shrink: 0;
     width: 16px;
-    height: 0;
-    border-top-width: 3px;
+    height: 4px;
+    border-radius: 2px;
+    transition: opacity var(--fast) var(--ease);
+}
+
+/* a line that's toggled off keeps its color, faded */
+.legend-chip:not(.on) .legend-swatch {
+    opacity: 0.35;
 }
 
 .plot-footer {
@@ -1544,7 +1525,6 @@ body {
     right: 16px;
     bottom: 16px;
     background-color: var(--surface);
-    opacity: 0.92;
     border-radius: 12px;
     box-shadow: var(--card-shadow);
     overflow: hidden;
@@ -1580,9 +1560,21 @@ body {
 }
 
 .minimap-viewport {
-    fill: var(--accent-soft);
+    fill: none;
     stroke: var(--accent);
-    stroke-width: 1.5;
+    stroke-width: 2;
+}
+
+.minimap-outside {
+    fill: var(--minimap-dim);
+}
+
+:root {
+    --minimap-dim: rgba(20, 30, 50, 0.14);
+}
+
+:root[data-theme="dark"] {
+    --minimap-dim: rgba(0, 0, 0, 0.4);
 }
 
 .unselectable {
@@ -1675,12 +1667,11 @@ body {
 }
 
 .lines-bold .connector-plot .connector-path {
-    stroke: var(--plot-link);
-    stroke-width: 4;
+    stroke: var(--plot-line);
 }
 
 .lines-bold .connector-plot .connector-arrow {
-    fill: var(--plot-link);
+    fill: var(--plot-line);
 }
 
 .setting-row {
@@ -1700,14 +1691,6 @@ body {
 
 /* ---------- Undo / redo toolbar ---------- */
 
-.canvas-toolbar {
-    position: absolute;
-    top: 14px;
-    left: 14px;
-    z-index: 15;
-    display: flex;
-    gap: 6px;
-}
 
 .toolbar-btn {
     width: 38px;
@@ -1847,7 +1830,7 @@ body {
 
 .plot-chart.panning,
 .plot-chart.panning svg {
-    cursor: grabbing;
+    cursor: move;
 }
 
 /* ---------- Missing-variable chips: + adds a card, × takes it out ---------- */
@@ -1933,6 +1916,7 @@ body {
 .plot-tooltip-swatch {
     height: 0;
     border-top-width: 3px;
+    border-top-style: solid;
 }
 
 /* ---------- Graph controls and sliders ---------- */
@@ -2183,4 +2167,1088 @@ body {
     background-color: var(--btn-bg);
     border-radius: 5px;
     padding: 0 4px;
+}
+
+/* ---------- Selection, copy and paste ---------- */
+
+.item-selected {
+    box-shadow: 0 0 0 3px var(--accent), 0 0 18px 4px var(--accent-soft), var(--card-shadow);
+}
+
+.item-selected > .equCard-varBox {
+    box-shadow: 0 0 0 3px var(--accent);
+}
+
+/* the selection rectangle: a tinted box whose dashed edge slowly marches
+   around it, like a blueprint being marked up */
+.selection-rect {
+    position: absolute;
+    z-index: 14;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.selection-rect rect {
+    fill: var(--selection-fill);
+    stroke: var(--selection-line);
+    stroke-width: 1.5;
+    stroke-dasharray: 7 5;
+    animation: marching-ants 0.9s linear infinite;
+}
+
+@keyframes marching-ants {
+    to {
+        stroke-dashoffset: -24;
+    }
+}
+
+.selection-bar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 6px 6px 14px;
+    border-radius: 999px;
+    background-color: var(--surface);
+    color: var(--text);
+    box-shadow: var(--popup-shadow);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    animation: selection-in var(--fast) var(--ease);
+}
+
+.selection-count {
+    margin-right: 4px;
+    font-weight: 600;
+}
+
+.selection-bar .btn-small {
+    border-radius: 999px;
+}
+
+.btn-danger-text {
+    color: var(--danger);
+}
+
+.selection-clear.toolbar-btn {
+    width: 28px;
+    height: 28px;
+    padding: 7px;
+    box-shadow: none;
+    background-color: var(--btn-bg);
+}
+
+.selection-clear.toolbar-btn:hover {
+    background-color: var(--btn-hover);
+}
+
+.canvas-notice {
+    position: absolute;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background-color: var(--text);
+    color: var(--surface);
+    font-size: 0.85rem;
+    box-shadow: var(--popup-shadow);
+    pointer-events: none;
+    white-space: nowrap;
+    animation: selection-in var(--fast) var(--ease);
+}
+
+@keyframes selection-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 6px);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+@media (max-width: 600px) {
+    .selection-bar,
+    .canvas-notice {
+        max-width: calc(100% - 32px);
+        overflow-x: auto;
+    }
+}
+
+/* ---------- Notes on cards (errors, waiting on another card) ---------- */
+
+.result-note {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 7px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 6px 12px 6px 9px;
+    border-radius: 12px;
+    background-color: var(--btn-bg);
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1.35;
+    text-align: left;
+    word-break: normal;
+    overflow-wrap: break-word;
+    animation: fade-in var(--medium) var(--ease) both;
+}
+
+.result-note-error {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.result-note-icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+}
+
+/* ---------- Hovering a variable in a locked equation ---------- */
+
+.equ-field.locked .mq-var-hovered {
+    color: var(--accent);
+    background-color: var(--accent-soft);
+    border-radius: 4px;
+    cursor: default;
+}
+
+/* ---------- Sidebar: hide, pop out ---------- */
+
+.sidebar-header-buttons {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.sidebar-header-buttons .icon-btn {
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+}
+
+/* The popped-out sidebar: a card like the others, floating over the canvas.
+   No background of its own, so its tab tucks under the body like a card's. */
+/* ---------- Canvas backgrounds ---------- */
+/* Each background sets the canvas color and its pattern's colors, for light
+   and dark. Where the canvas is pale, lines are drawn darker so they stay
+   easy to see. Swatches in the Appearance panel use the same rules. */
+
+.canvas-background {
+    --selection-line: var(--accent);
+    --selection-fill: var(--accent-soft);
+}
+
+[data-background="grid"] {
+    --canvas-bg: rgb(211, 211, 211);
+    --grid-line: rgba(0, 0, 0, 0.09);
+}
+
+:root[data-theme="dark"] [data-background="grid"] {
+    --canvas-bg: #1b1d21;
+    --grid-line: rgba(255, 255, 255, 0.06);
+}
+
+[data-background="blueprint"] {
+    --canvas-bg: #2b5c99;
+    --grid-line: rgba(255, 255, 255, 0.09);
+    --grid-major: rgba(255, 255, 255, 0.24);
+    --connector-shadow: rgba(5, 25, 60, 0.55);
+    --selection-line: #ffffff;
+    --selection-fill: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="dark"] [data-background="blueprint"] {
+    --canvas-bg: #0d1f3a;
+    --grid-line: rgba(110, 170, 255, 0.08);
+    --grid-major: rgba(110, 170, 255, 0.2);
+    --connector-shadow: transparent;
+    --selection-line: rgb(140, 190, 255);
+    --selection-fill: rgba(110, 170, 255, 0.12);
+}
+
+[data-background="dots"] {
+    --canvas-bg: #e3e5e9;
+    --grid-line: rgba(30, 40, 60, 0.26);
+    --grid-major: rgba(30, 40, 60, 0.4);
+    --connector: #8c939e;
+    --connector-shadow: transparent;
+}
+
+:root[data-theme="dark"] [data-background="dots"] {
+    --canvas-bg: #16171a;
+    --grid-line: rgba(255, 255, 255, 0.13);
+    --grid-major: rgba(255, 255, 255, 0.24);
+    --connector: #8d929b;
+}
+
+/* engineering graph paper by day, a chalkboard by night */
+[data-background="paper"] {
+    --canvas-bg: #eef2e4;
+    --grid-line: rgba(60, 130, 90, 0.13);
+    --grid-major: rgba(60, 130, 90, 0.3);
+    --connector: #869484;
+    --connector-shadow: transparent;
+}
+
+:root[data-theme="dark"] [data-background="paper"] {
+    --canvas-bg: #1d2a24;
+    --grid-line: rgba(230, 245, 235, 0.06);
+    --grid-major: rgba(230, 245, 235, 0.14);
+    --connector: #a3b6aa;
+}
+
+.canvas[data-background] {
+    background-color: var(--canvas-bg);
+}
+
+[data-background="grid"] .canvas-grid,
+.background-preview[data-background="grid"] {
+    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: var(--cell) var(--cell);
+}
+
+/* fine lines every cell, heavier ones every five */
+[data-background="blueprint"] .canvas-grid,
+.background-preview[data-background="blueprint"],
+[data-background="paper"] .canvas-grid,
+.background-preview[data-background="paper"] {
+    background-image: linear-gradient(var(--grid-major) 1.5px, transparent 1.5px),
+        linear-gradient(90deg, var(--grid-major) 1.5px, transparent 1.5px),
+        linear-gradient(var(--grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: calc(var(--cell) * 5) calc(var(--cell) * 5), calc(var(--cell) * 5) calc(var(--cell) * 5),
+        var(--cell) var(--cell), var(--cell) var(--cell);
+}
+
+/* a dot in every cell, a bigger one every five */
+[data-background="dots"] .canvas-grid,
+.background-preview[data-background="dots"] {
+    background-image: radial-gradient(circle, var(--grid-major) 1.8px, transparent 2.3px),
+        radial-gradient(circle, var(--grid-line) 1.2px, transparent 1.6px);
+    background-size: calc(var(--cell) * 5) calc(var(--cell) * 5), var(--cell) var(--cell);
+}
+
+/* ---------- Line options ---------- */
+
+.lines-thin .connector-path {
+    stroke-width: 2.5;
+}
+
+.lines-thin .connector-halo {
+    stroke-width: 5;
+}
+
+.lines-thin .connector-flow {
+    stroke-width: 3;
+}
+
+.lines-thin .connector-socket {
+    stroke-width: 2;
+}
+
+.lines-thin .connector-label text {
+    font-size: 11px;
+}
+
+/* "Dashes": short dashes march along the lines instead of dots */
+.flow-dashes .connector-flow {
+    stroke-dasharray: 8 14;
+    opacity: 0.85;
+    animation-name: connector-dashes;
+}
+
+@keyframes connector-dashes {
+    from {
+        stroke-dashoffset: 22;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* Plot lines move too: a faint track with dots (or dashes) heading for the
+   plot. With motion off they stay dotted. */
+.connector-plot .connector-flow {
+    stroke: var(--plot-flow);
+    opacity: 0.95;
+}
+
+.canvas:not(.flow-off) .connector-plot .connector-path {
+    stroke-dasharray: none;
+    opacity: var(--plot-track);
+}
+
+/* open arrowheads are outlines, so they take the line's color as a stroke */
+.connector-arrow-open {
+    fill: none !important;
+    stroke: var(--connector);
+    stroke-width: 3;
+    stroke-opacity: 1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.lines-thin .connector-arrow-open {
+    stroke-width: 2.2;
+}
+
+.lines-bold .connector-arrow-open {
+    stroke: var(--connector-bold);
+    stroke-width: 4.5;
+}
+
+.connector-highlighted .connector-arrow-open,
+.lines-bold .connector-highlighted .connector-arrow-open {
+    stroke: var(--accent);
+}
+
+.connector-stray .connector-arrow-open,
+.lines-bold .connector-stray .connector-arrow-open {
+    stroke: var(--danger);
+}
+
+.connector-plot .connector-arrow-open,
+.lines-bold .connector-plot .connector-arrow-open {
+    stroke: var(--plot-line);
+}
+
+/* ---------- Floating toolbar and panels ---------- */
+
+.floating-ui {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 16;
+    font-family: "Rubik", sans-serif;
+    color: var(--text);
+}
+
+.floating-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px;
+    border-radius: 999px;
+    background-color: var(--surface);
+    box-shadow: var(--popup-shadow);
+}
+
+.toolbar-grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 34px;
+    margin-left: 2px;
+    color: var(--text-faint);
+    cursor: move;
+    touch-action: none;
+}
+
+.toolbar-grip svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    fill: currentColor;
+}
+
+.toolbar-divider {
+    width: 1px;
+    height: 22px;
+    margin: 0 4px;
+    background-color: var(--border);
+}
+
+.tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: var(--icon);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease),
+        box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease);
+}
+
+.tool-btn svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.tool-btn-labelled {
+    padding: 0 13px 0 10px;
+}
+
+.tool-btn:hover:not(:disabled) {
+    background-color: var(--btn-bg);
+}
+
+.tool-btn:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.tool-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.tool-btn.on,
+.tool-btn.on:hover:not(:disabled) {
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tool-btn-small {
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+}
+
+.tool-btn-small svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* calculus guide */
+.guide-intro {
+    margin: 0 0 4px;
+    color: var(--text-muted);
+}
+
+.guide-list {
+    margin: 0;
+}
+
+.guide-list dt {
+    margin-top: 10px;
+    font-weight: 600;
+}
+
+.guide-list dd {
+    margin: 3px 0 0;
+    color: var(--text-muted);
+    line-height: 1.6;
+}
+
+.guide-example {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: var(--accent-soft);
+    line-height: 1.7;
+}
+
+.guide-example-title {
+    font-weight: 600;
+    color: var(--accent);
+}
+
+.guide-note {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--text-faint);
+}
+
+/* appearance */
+.appearance-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.appearance-group + .appearance-group {
+    margin-top: 16px;
+}
+
+.appearance-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.appearance-group .segmented {
+    margin-top: 0;
+}
+
+.appearance-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.appearance-row > span {
+    width: 68px;
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
+
+.appearance-row .segmented {
+    flex: 1;
+}
+
+.segmented-icon {
+    width: 13px;
+    height: 13px;
+    margin-right: 5px;
+    vertical-align: -2px;
+}
+
+.background-swatches {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.background-swatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.background-preview {
+    --cell: 7px;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 10px;
+    background-color: var(--canvas-bg);
+    background-position: center;
+    box-shadow: inset 0 0 0 1px var(--border);
+    transition: box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease);
+}
+
+.background-swatch:hover .background-preview {
+    transform: scale(1.05);
+}
+
+.background-swatch.on {
+    color: var(--text);
+}
+
+.background-swatch.on .background-preview {
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.background-name {
+    white-space: nowrap;
+}
+
+/* ---------- Buttons with icons (the selection bar) ---------- */
+
+.pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 13px 0 10px;
+    border: none;
+    border-radius: 999px;
+    background-color: var(--btn-bg);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease),
+        transform var(--fast) var(--ease);
+}
+
+.pill-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.pill-btn:hover {
+    background-color: var(--btn-hover);
+}
+
+.pill-btn:active {
+    transform: scale(0.95);
+}
+
+.pill-btn-danger {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+}
+
+.pill-btn-danger:hover {
+    background-color: var(--danger);
+    color: white;
+}
+
+/* ---------- Sidebar: calculus badge on canvases, hints ---------- */
+
+.calculus-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 8px;
+    padding: 1px 7px 1px 5px;
+    border-radius: 999px;
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 500;
+    vertical-align: 1px;
+}
+
+.calculus-badge svg {
+    width: 11px;
+    height: 11px;
+}
+
+.sidebar-hint {
+    margin: 12px 0 0;
+    line-height: 1.45;
+}
+
+/* ---------- Sidebar: slide in and out, scrolling ---------- */
+
+/* While sliding, the sidebar floats over the canvas (which already has its
+   final width) and only a transform moves, so no frame needs a new layout. */
+.sidebar.is-closing,
+.sidebar.is-opening {
+    position: absolute;
+    left: 0;
+    top: 0;
+    will-change: transform;
+}
+
+.sidebar.is-closing {
+    animation: sidebar-slide-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+    pointer-events: none;
+}
+
+.sidebar.is-opening {
+    animation: sidebar-slide-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes sidebar-slide-out {
+    to {
+        transform: translateX(-100%);
+        box-shadow: none;
+    }
+}
+
+@keyframes sidebar-slide-in {
+    from {
+        transform: translateX(-100%);
+    }
+}
+
+.sidebar-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Thin, rounded scrollbars that stop short of rounded corners. */
+.sidebar-scroll,
+.toolbar-panel-body,
+.search-results {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar,
+.toolbar-panel-body::-webkit-scrollbar,
+.search-results::-webkit-scrollbar {
+    width: 10px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track,
+.toolbar-panel-body::-webkit-scrollbar-track,
+.search-results::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.toolbar-panel-body::-webkit-scrollbar-track {
+    margin: 4px 0 14px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb,
+.toolbar-panel-body::-webkit-scrollbar-thumb,
+.search-results::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background-color: var(--scrollbar);
+    background-clip: padding-box;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.toolbar-panel-body::-webkit-scrollbar-thumb:hover,
+.search-results::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-hover);
+}
+
+:root {
+    --scrollbar: rgba(0, 0, 0, 0.2);
+    --scrollbar-hover: rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] {
+    --scrollbar: rgba(255, 255, 255, 0.18);
+    --scrollbar-hover: rgba(255, 255, 255, 0.32);
+}
+
+/* ---------- Panels that open from the toolbar ---------- */
+
+.tool-btn-logo img {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+}
+
+.toolbar-panel {
+    position: absolute;
+    left: 0;
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    background-color: var(--surface);
+    box-shadow: var(--popup-shadow);
+    overflow: hidden;
+    cursor: default;
+    animation: panel-in var(--medium) var(--ease) both;
+}
+
+.toolbar-panel.opens-below {
+    top: calc(100% + 8px);
+    transform-origin: top left;
+}
+
+.toolbar-panel.opens-above {
+    bottom: calc(100% + 8px);
+    transform-origin: bottom left;
+}
+
+.toolbar-panel.align-right {
+    left: auto;
+    right: 0;
+}
+
+.toolbar-panel-sidebar {
+    width: 280px;
+}
+
+@keyframes panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+    }
+}
+
+.toolbar-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 6px 6px 6px 14px;
+    border-bottom: 1px solid var(--border);
+}
+
+.toolbar-panel-icon {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    color: var(--accent);
+}
+
+.toolbar-panel-logo {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+}
+
+.toolbar-panel-title {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.toolbar-panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 14px 14px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+/* the sidebar's sections bring their own padding */
+.toolbar-panel-sidebar .toolbar-panel-body {
+    padding: 0;
+    font-size: 14px;
+    line-height: normal;
+}
+
+.toolbar-panel-sidebar .sidebar-section:last-child {
+    border-bottom: none;
+}
+
+.toolbar-panel kbd {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 6px;
+    background-color: var(--btn-bg);
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+    color: var(--text);
+    font-family: "Rubik", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+
+/* ---------- Search ---------- */
+
+.search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background-color: var(--field-bg);
+    color: var(--text-muted);
+}
+
+.search-field svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+.search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font-size: 14px;
+}
+
+.search-field:focus-within {
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.search-results {
+    list-style: none;
+    margin: 10px -6px 0;
+    padding: 0;
+    max-height: 340px;
+    overflow-y: auto;
+}
+
+.search-results li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.search-results li.active {
+    background-color: var(--accent-soft);
+}
+
+.search-kind {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 20px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background-color: var(--btn-bg);
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.search-kind svg {
+    width: 13px;
+    height: 13px;
+}
+
+.search-kind-tree {
+    background-color: var(--accent-soft);
+    color: var(--accent);
+}
+
+.search-kind-plot {
+    color: var(--plot-link);
+}
+
+.search-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.search-label {
+    font-size: 14px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-detail {
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-results mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.search-empty {
+    margin: 12px 2px 2px;
+    color: var(--text-muted);
+}
+
+/* a card found with search glows for a moment */
+.item-flash {
+    animation: item-flash 1.5s var(--ease) both;
+}
+
+@keyframes item-flash {
+    0%,
+    40% {
+        box-shadow: 0 0 0 4px var(--accent), 0 0 30px 10px var(--accent-glow);
+    }
+    100% {
+        box-shadow: var(--card-shadow);
+    }
+}
+
+/* ---------- Variables from other cards, in locked equations ---------- */
+
+/* A very faint box, so it's clear they can be hovered. A name of several
+   symbols (mass, q_1) gets one box: its ends are rounded and edged. */
+.equ-field.locked .mq-var-linked {
+    background-color: var(--var-hint);
+    box-shadow: inset 0 1px 0 var(--var-hint-edge), inset 0 -1px 0 var(--var-hint-edge);
+}
+
+.equ-field.locked .mq-var-first {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+    box-shadow: inset 0 1px 0 var(--var-hint-edge), inset 0 -1px 0 var(--var-hint-edge),
+        inset 1px 0 0 var(--var-hint-edge);
+}
+
+.equ-field.locked .mq-var-last {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+    box-shadow: inset 0 1px 0 var(--var-hint-edge), inset 0 -1px 0 var(--var-hint-edge),
+        inset -1px 0 0 var(--var-hint-edge);
+}
+
+.equ-field.locked .mq-var-first.mq-var-last {
+    box-shadow: inset 0 0 0 1px var(--var-hint-edge);
+}
+
+/* hovered, the hint gives way to the full highlight */
+.equ-field.locked .mq-var-linked.mq-var-hovered {
+    color: var(--accent);
+    background-color: var(--accent-soft);
+    box-shadow: none;
+}
+
+:root {
+    --var-hint: rgba(66, 133, 244, 0.06);
+    --var-hint-edge: rgba(66, 133, 244, 0.22);
+}
+
+:root[data-theme="dark"] {
+    --var-hint: rgba(110, 165, 255, 0.08);
+    --var-hint-edge: rgba(110, 165, 255, 0.25);
+}
+
+/* ---------- Blueprint: bold lines stay light on the blue ---------- */
+
+[data-background="blueprint"] {
+    --connector-bold: #eef3fb;
+}
+
+:root[data-theme="dark"] [data-background="blueprint"] {
+    --connector-bold: #cfd4dd;
+}
+
+/* The usual violet is about as dark as the light blueprint blue, so plot
+   lines there turn a pale lavender: still purple next to the white lines.
+   The track under the moving dots is drawn stronger, so the dots go paler
+   still to stand out on it. */
+[data-background="blueprint"] {
+    --plot-line: #d4acff;
+    --plot-flow: #efe2ff;
+    --plot-track: 0.85;
+}
+
+/* the night blueprint is dark enough for the usual violet */
+:root[data-theme="dark"] [data-background="blueprint"] {
+    --plot-line: var(--plot-link);
+    --plot-flow: var(--plot-link);
+    --plot-track: 0.45;
+}
+
+/* the zoom level on the toolbar: resets to 100% */
+.tool-btn-zoom {
+    min-width: 50px;
+    padding: 0 6px;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
 }

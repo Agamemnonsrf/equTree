@@ -34,12 +34,21 @@ export const MiniMap = () => {
         h: viewport.h / view.scale,
     };
 
+    // The map shows the cards, so the view's rectangle shows which part of
+    // them is on screen. Only when the view has wandered off them entirely
+    // does the map widen to show both.
     const computeFrame = () => {
         const box = boundingBox(doc, sizes) || visible;
-        const minX = Math.min(box.minX, visible.minX) - PADDING;
-        const minY = Math.min(box.minY, visible.minY) - PADDING;
-        const maxX = Math.max(box.minX + box.w, visible.minX + visible.w) + PADDING;
-        const maxY = Math.max(box.minY + box.h, visible.minY + visible.h) + PADDING;
+        const overlaps =
+            visible.minX < box.minX + box.w &&
+            visible.minX + visible.w > box.minX &&
+            visible.minY < box.minY + box.h &&
+            visible.minY + visible.h > box.minY;
+        const area = overlaps ? box : visible;
+        const minX = Math.min(box.minX, area.minX) - PADDING;
+        const minY = Math.min(box.minY, area.minY) - PADDING;
+        const maxX = Math.max(box.minX + box.w, area.minX + area.w) + PADDING;
+        const maxY = Math.max(box.minY + box.h, area.minY + area.h) + PADDING;
         const k = Math.min(WIDTH / (maxX - minX), HEIGHT / (maxY - minY));
         return {
             k,
@@ -131,12 +140,21 @@ export const MiniMap = () => {
                         />
                     );
                 })}
+                {/* where you're looking: everything outside it is dimmed */}
+                <path
+                    className="minimap-outside"
+                    fillRule="evenodd"
+                    d={`M0 0H${WIDTH}V${HEIGHT}H0Z M${vx} ${vy}h${visible.w * frame.k}v${visible.h * frame.k}h${
+                        -visible.w * frame.k
+                    }Z`}
+                />
                 <rect
                     className="minimap-viewport"
                     x={vx}
                     y={vy}
                     width={visible.w * frame.k}
                     height={visible.h * frame.k}
+                    rx={4}
                 />
             </svg>
         </div>

@@ -1,19 +1,22 @@
 import React from "react";
 import uuid from "react-uuid";
 import { Canvas } from "./Components/Canvas";
-import { SideBar } from "./Components/SideBar";
+import { SideBar, SidebarSections } from "./Components/SideBar";
 import "./App.css";
 import { Context } from "./context/context";
-import { useAppState, getSubtreeIds, getTreeIds, VARIABLE_NAME } from "./hooks/useTree";
+import { useAppState, docReducer, getSubtreeIds, getTreeIds, VARIABLE_NAME } from "./hooks/useTree";
 import { useTheme } from "./hooks/useTheme";
 import { usePreference } from "./hooks/usePreference";
 import { evaluateAll, setCalculusMode } from "./lib/evaluate";
 import { defaultPlotFor } from "./lib/plot";
 import { removeVariable } from "./lib/latexEdit";
+import { copyItems, pasteClip } from "./lib/clipboard";
 import { ConfirmDialog } from "./Components/ConfirmDialog";
 import { consumersOf, dependencyIds, dependsOn, inputsOf, nodeLabel } from "./lib/tree";
 import {
+    allItemIds,
     boundingBox,
+    boxOf,
     childPosition,
     DEFAULT_PLOT_SIZE,
     DEFAULT_SIZE,
@@ -60,15 +63,74 @@ const uniqueName = (taken, base) => {
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = isMac ? "⌘" : "Ctrl+";
 
+const NO_SELECTION = new Set();
+
+// The copied cards and plots, kept in local storage so they can be pasted
+// into another canvas, another tab, or after a reload.
+const CLIPBOARD_KEY = "equtree:clipboard";
+let clipboard;
+const readClipboard = () => {
+    if (clipboard === undefined) {
+        try {
+            const saved = JSON.parse(window.localStorage.getItem(CLIPBOARD_KEY));
+            clipboard = saved && Array.isArray(saved.nodes) && Array.isArray(saved.plots) ? saved : null;
+        } catch (err) {
+            clipboard = null;
+        }
+    }
+    return clipboard;
+};
+const writeClipboard = (clip) => {
+    clipboard = clip;
+    try {
+        window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip));
+    } catch (err) {}
+};
+// another tab may have copied something since
+if (typeof window !== "undefined") {
+    window.addEventListener("storage", (e) => {
+        if (e.key === CLIPBOARD_KEY) clipboard = undefined;
+    });
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const describeItems = (cards, plots) =>
+    [cards > 0 && plural(cards, "card"), plots > 0 && plural(plots, "plot")].filter(Boolean).join(" and ");
+
+// Typing somewhere: the keys belong to the text (MathQuill types into a
+// hidden textarea).
+const isTyping = (target) =>
+    Boolean(target) &&
+    (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable);
+
 function App() {
     const [app, dispatch, history] = useAppState();
     const doc = app.docs[app.activeId];
-    const [themePreference, setThemePreference] = useTheme();
-    const [lineStyle, setLineStyle] = usePreference("equtree:lines", "normal", ["normal", "bold"]);
-    // curved is the default again; a new key so the earlier default resets
-    const [lineShape, setLineShape] = usePreference("equtree:line-shape:v2", "curved", ["curved", "angled"]);
-    const [calculusPreference, setCalculusPreference] = usePreference("equtree:calculus", "off", ["off", "on"]);
-    const calculus = calculusPreference === "on";
+    // calculus mode, theme, background and lines belong to each canvas
+    const { settings } = doc;
+    const calculus = settings.calculus;
+    useTheme(settings.theme);
+    // the sidebar sits at the side or floats over the canvas, and can be hidden
+    const [sidebarPlacement, setSidebarPlacement] = usePreference("equtree:sidebar", "docked", ["docked", "floating"]);
+    const [sidebarOpen, setSidebarOpen] = usePreference("equtree:sidebar-open", "open", ["open", "closed"]);
+    // the docked sidebar slides in when it's shown again
+    const [sidebarEntering, setSidebarEntering] = React.useState(false);
+    // the floating toolbar can be minimized; one of its panels can be open
+    // (search isn't reopened on the next visit)
+    const [toolbarState, setToolbarState] = usePreference("equtree:toolbar", "open", ["open", "minimized"]);
+    const [toolbarPanel, setToolbarPanel] = usePreference("equtree:toolbar-panel", "none", [
+        "none",
+        "sidebar",
+        "appearance",
+        "guide",
+    ]);
+    // a card or plot found with search glows for a moment
+    const [flashId, setFlashId] = React.useState(null);
+    // in selection mode a plain drag on the empty canvas selects (Shift+drag always does)
+    const [selectMode, setSelectMode] = React.useState(false);
     // calculus notation is read only in calculus mode (see lib/evaluate.js)
     setCalculusMode(calculus);
 
@@ -93,7 +155,8 @@ function App() {
     const [scale, setScale] = React.useState(1);
     const [viewport, setViewport] = React.useState({ w: 0, h: 0 });
     const [highlightedTreeId, setHighlightedTreeId] = React.useState(null);
-    const [showMinimap, setShowMinimap] = React.useState(true);
+    const [minimapPreference, setMinimapPreference] = usePreference("equtree:minimap", "on", ["on", "off"]);
+    const showMinimap = minimapPreference === "on";
     const [autoFocusId, setAutoFocusId] = React.useState(null);
     const [linkDrag, setLinkDrag] = React.useState(null);
     const [connectRequest, setConnectRequest] = React.useState(null);
@@ -105,25 +168,38 @@ function App() {
     // { title, message, confirmLabel, onConfirm } while asking before a delete
     const [confirmDialog, setConfirmDialog] = React.useState(null);
     const [hoveredCardId, setHoveredCardId] = React.useState(null);
+    // the card a hovered variable in a locked equation comes from
+    const [hoveredSourceId, setHoveredSourceId] = React.useState(null);
+    // cards and plots picked with the selection rectangle or Ctrl+click
+    const [selection, setSelection] = React.useState(NO_SELECTION);
+    // a short message at the bottom of the canvas ("Copied 3 cards")
+    const [notice, setNotice] = React.useState(null);
     const transformRef = React.useRef(null);
     const canvasRef = React.useRef(null);
+    // where the mouse last was over the canvas, for pasting there
+    const pointerRef = React.useRef(null);
 
-    // Hovering a card highlights every card its value is computed from, down
-    // to the leaves; hovering a tree in the sidebar does the same for its
-    // root, including cards from other trees whose values it uses.
+    // Hovering a card's name tab highlights every card its value is computed
+    // from, down to the leaves; hovering a tree in the sidebar does the same
+    // for its root, including cards from other trees whose values it uses.
+    // Hovering a variable in a locked equation highlights just the card it
+    // comes from (and the line between them).
     const highlightedIds = React.useMemo(() => {
+        if (hoveredCardId && hoveredSourceId && nodes[hoveredSourceId]) {
+            return new Set([hoveredCardId, hoveredSourceId]);
+        }
         if (hoveredCardId && nodes[hoveredCardId]) {
             return new Set(dependencyIds(nodes, hoveredCardId));
         }
         const tree = trees.find((t) => t.id === highlightedTreeId);
         return tree && nodes[tree.rootId] ? new Set(dependencyIds(nodes, tree.rootId)) : null;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hoveredCardId, highlightedTreeId, trees, mathKey]);
+    }, [hoveredCardId, hoveredSourceId, highlightedTreeId, trees, mathKey]);
 
     // Actions read the latest state through refs so they can stay stable,
     // which lets memoized cards ignore unrelated updates.
     const latest = React.useRef();
-    latest.current = { app, doc, sizes, viewport, showMinimap, results, linkDrag, history };
+    latest.current = { app, doc, sizes, viewport, showMinimap, results, linkDrag, history, selection };
 
     React.useEffect(() => {
         const el = canvasRef.current;
@@ -131,8 +207,26 @@ function App() {
             setViewport({ w: el.clientWidth, h: el.clientHeight })
         );
         observer.observe(el);
-        return () => observer.disconnect();
+        const track = (e) => {
+            pointerRef.current = { x: e.clientX, y: e.clientY };
+        };
+        const leave = () => {
+            pointerRef.current = null;
+        };
+        el.addEventListener("pointermove", track);
+        el.addEventListener("pointerleave", leave);
+        return () => {
+            observer.disconnect();
+            el.removeEventListener("pointermove", track);
+            el.removeEventListener("pointerleave", leave);
+        };
     }, []);
+
+    React.useEffect(() => {
+        if (!notice) return;
+        const timeout = setTimeout(() => setNotice(null), 2600);
+        return () => clearTimeout(timeout);
+    }, [notice]);
 
     const actions = React.useMemo(() => {
         const getDoc = () => latest.current.doc;
@@ -357,7 +451,7 @@ function App() {
             dispatch({ type: "ADD_TREE", treeId: uuid(), rootId, name, x, y: y + TAB_HEIGHT });
         };
 
-        const copy = (text) => {
+        const copyText = (text) => {
             try {
                 navigator.clipboard.writeText(text);
             } catch (err) {}
@@ -379,6 +473,102 @@ function App() {
             fitBox(boundingBox(withPositions(doc, positions), sizes));
         };
 
+        // A card, everything below it and their plots: what Shift-drag moves
+        // and "Copy branch" copies.
+        const branchIds = (id) => {
+            const doc = getDoc();
+            const ids = getSubtreeIds(doc.nodes, id);
+            const plots = Object.values(doc.plots)
+                .filter((plot) => ids.includes(plot.targetId))
+                .map((plot) => plot.id);
+            return [...ids, ...plots];
+        };
+
+        // ---- selection ----
+        const select = (ids) => setSelection(ids.length ? new Set(ids) : NO_SELECTION);
+        const clearSelection = () => setSelection((prev) => (prev.size ? NO_SELECTION : prev));
+        // the selected cards and plots that still exist (undo may have removed some)
+        const selectedIds = () => {
+            const doc = getDoc();
+            return [...latest.current.selection].filter((id) => doc.nodes[id] || doc.plots[id]);
+        };
+        // everything on the canvas that touches the rectangle between two
+        // points on screen
+        const selectInRect = (x0, y0, x1, y1) => {
+            const { doc, sizes, selection } = latest.current;
+            const a = clientToContent(Math.min(x0, x1), Math.min(y0, y1));
+            const b = clientToContent(Math.max(x0, x1), Math.max(y0, y1));
+            const ids = allItemIds(doc).filter((id) => {
+                const box = boxOf(doc, sizes, id);
+                return box.x < b.x && box.x + box.w > a.x && box.y - TAB_HEIGHT < b.y && box.y + box.h > a.y;
+            });
+            const same = ids.length === selection.size && ids.every((id) => selection.has(id));
+            if (!same) select(ids);
+        };
+
+        // ---- copy and paste ----
+        const countItems = (ids) => {
+            const doc = getDoc();
+            return [ids.filter((id) => doc.nodes[id]).length, ids.filter((id) => doc.plots[id]).length];
+        };
+        const copy = (ids, verb = "Copied") => {
+            const clip = copyItems(getDoc(), ids);
+            if (!clip) return false;
+            writeClipboard(clip);
+            setNotice(`${verb} ${describeItems(clip.nodes.length, clip.plots.length)} · ${MOD}V to paste`);
+            return true;
+        };
+        // Deletes cards and plots in one step; a card takes everything below
+        // it, a root its whole tree.
+        const removeItems = (ids) => {
+            dispatch({ type: "REMOVE_ITEMS", ids });
+            clearSelection();
+        };
+        const cut = (ids) => {
+            if (copy(ids, "Cut")) removeItems(ids);
+        };
+        const confirmDeleteItems = (ids) => {
+            const doc = getDoc();
+            const after = docReducer(doc, { type: "REMOVE_ITEMS", ids });
+            const cards = Object.keys(doc.nodes).length - Object.keys(after.nodes).length;
+            const plots = Object.keys(doc.plots).length - Object.keys(after.plots).length;
+            if (!cards && !plots) return;
+            const [chosenCards] = countItems(ids);
+            askConfirm({
+                title: `Delete ${describeItems(cards, plots)}?`,
+                message:
+                    cards > chosenCards
+                        ? "That includes the cards below the selected ones, and their plots."
+                        : "",
+                confirmLabel: "Delete",
+                onConfirm: () => removeItems(ids),
+            });
+        };
+        // Pastes at the mouse, or near the top left of the view when the
+        // mouse isn't over the canvas. What's pasted becomes the selection.
+        const paste = (at) => {
+            const clip = readClipboard();
+            if (!clip) return;
+            let point = at;
+            if (!point) {
+                const pointer = pointerRef.current;
+                const rect = canvasRef.current.getBoundingClientRect();
+                point = pointer
+                    ? clientToContent(pointer.x, pointer.y)
+                    : clientToContent(rect.left + rect.width * 0.3, rect.top + rect.height * 0.3);
+            }
+            const doc = getDoc();
+            const pasted = pasteClip(doc, clip, { at: point, newId: uuid });
+            if (!pasted.ids.length) return;
+            const { trees, nodes, plots, ids } = pasted;
+            setAutoFocusId(null);
+            dispatch({ type: "PASTE", trees, nodes, plots });
+            select(ids);
+            // bring it into view if it landed partly off screen
+            const box = boundingBox(docReducer(doc, { type: "PASTE", trees, nodes, plots }), latest.current.sizes, ids);
+            ensureVisible(box.minX, box.minY + TAB_HEIGHT, box.w, box.h - TAB_HEIGHT);
+        };
+
         // ---- right-click menus ----
         const nodeMenu = (id) => {
             const { doc, results } = latest.current;
@@ -386,6 +576,9 @@ function App() {
             const result = results[id] || {};
             const isRoot = node.parent === null;
             const missing = (node.editing && result.missing) || [];
+            // right-clicking one of several selected items acts on all of them
+            const selected = selectedIds();
+            if (selected.length > 1 && selected.includes(id)) return selectionMenu(selected);
             return [
                 node.editing
                     ? {
@@ -406,11 +599,15 @@ function App() {
                     onSelect: () => removeFromEquation(id, name),
                 })),
                 "-",
+                {
+                    label: isRoot ? "Copy tree" : "Copy branch",
+                    onSelect: () => copy(branchIds(id)),
+                },
                 result.display !== undefined && {
                     label: "Copy value",
-                    onSelect: () => copy(result.display),
+                    onSelect: () => copyText(result.display),
                 },
-                node.latex && { label: "Copy LaTeX", onSelect: () => copy(node.latex) },
+                node.latex && { label: "Copy LaTeX", onSelect: () => copyText(node.latex) },
                 "-",
                 !isRoot && { label: "Disconnect into its own tree", onSelect: () => detachNode(id) },
                 isRoot
@@ -423,8 +620,22 @@ function App() {
             ].filter(Boolean);
         };
 
+        const selectionMenu = (ids) => {
+            const [cards, plots] = countItems(ids);
+            const what = describeItems(cards, plots);
+            return [
+                { label: `Copy ${what}`, hint: `${MOD}C`, onSelect: () => copy(ids) },
+                { label: `Cut ${what}`, hint: `${MOD}X`, onSelect: () => cut(ids) },
+                { label: "Clear selection", hint: "Esc", onSelect: clearSelection },
+                "-",
+                { label: `Delete ${what}`, hint: "Del", danger: true, onSelect: () => confirmDeleteItems(ids) },
+            ];
+        };
+
         const plotMenu = (id) => {
             const plot = getDoc().plots[id];
+            const selected = selectedIds();
+            if (selected.length > 1 && selected.includes(id)) return selectionMenu(selected);
             return [
                 {
                     label: "Fit plot to its lines",
@@ -438,6 +649,7 @@ function App() {
                     onSelect: () =>
                         dispatch({ type: "UPDATE_PLOT", id, changes: { overrides: {} }, transient: true }),
                 },
+                { label: "Copy plot", onSelect: () => copy([id]) },
                 "-",
                 { label: "Remove plot", danger: true, onSelect: () => confirmRemovePlot(id) },
             ].filter(Boolean);
@@ -445,8 +657,21 @@ function App() {
 
         const canvasMenu = (point) => {
             const { canUndo, canRedo } = latest.current.history;
+            const clip = readClipboard();
             return [
                 { label: "Add new tree here", onSelect: () => addTreeAt(point) },
+                {
+                    label: clip ? `Paste ${describeItems(clip.nodes.length, clip.plots.length)} here` : "Paste here",
+                    hint: `${MOD}V`,
+                    disabled: !clip,
+                    onSelect: () => paste(point),
+                },
+                {
+                    label: "Select all",
+                    hint: `${MOD}A`,
+                    disabled: allItemIds(getDoc()).length === 0,
+                    onSelect: () => select(allItemIds(getDoc())),
+                },
                 { label: "Fit all", onSelect: fitAll },
                 { label: "Tidy layout", onSelect: tidy },
                 "-",
@@ -531,23 +756,65 @@ function App() {
             confirmDeleteNode,
             removeFromEquation,
             closeConfirm: () => setConfirmDialog(null),
-            // hovering a card highlights the cards it's computed from
-            setHoveredCard: (id) => setHoveredCardId(id),
+            // hovering a card's tab highlights the cards it's computed from
+            setHoveredCard: (id) => {
+                setHoveredCardId(id);
+                setHoveredSourceId(null);
+            },
+            // Hovering `name` in a card's equation highlights the card it
+            // comes from; says whether there is one.
+            setHoveredVariable: (cardId, name) => {
+                const doc = getDoc();
+                const card = doc.nodes[cardId];
+                const source =
+                    card && name ? inputsOf(doc.nodes, card).find((input) => input.variable === name) : null;
+                setHoveredCardId(source ? cardId : null);
+                setHoveredSourceId(source ? source.id : null);
+                return Boolean(source);
+            },
             renameNode: (id, variable) => dispatch({ type: "RENAME_NODE", id, variable }),
             detachNode,
             setLatex: (id, latex) => dispatch({ type: "SET_LATEX", id, latex }),
             moveItem: (id, x, y) => dispatch({ type: "MOVE", id, x, y }),
             moveItems: (positions) => dispatch({ type: "SET_POSITIONS", positions }),
-            // A card, everything below it and their plots: what Shift-drag moves.
-            branchIds: (id) => {
+            branchIds,
+            // What dragging this card or plot moves along with it: the whole
+            // selection if it's part of one. Dragging anything else drops the
+            // selection.
+            selectionToDrag: (id) => {
+                const selected = selectedIds();
+                if (selected.includes(id) && selected.length > 1) return selected;
+                clearSelection();
+                return null;
+            },
+            // the starting positions of cards and plots dragged together
+            positionsOf: (ids) => {
                 const doc = getDoc();
-                const ids = getSubtreeIds(doc.nodes, id);
-                const plots = Object.values(doc.plots)
-                    .filter((plot) => ids.includes(plot.targetId))
-                    .map((plot) => plot.id);
-                return [...ids, ...plots];
+                return Object.fromEntries(
+                    ids.map((id) => {
+                        const item = doc.nodes[id] || doc.plots[id];
+                        return [id, { x: item.x, y: item.y }];
+                    })
+                );
             },
             setGroupDrag: (ids) => setGroupDrag(ids ? new Set(ids) : null),
+
+            // ---- selection and clipboard ----
+            selectInRect,
+            clearSelection,
+            toggleSelected: (id) =>
+                setSelection((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next.size ? next : NO_SELECTION;
+                }),
+            selectAll: () => select(allItemIds(getDoc())),
+            copySelection: () => copy(selectedIds()),
+            cutSelection: () => cut(selectedIds()),
+            deleteSelection: () => confirmDeleteItems(selectedIds()),
+            hasSelection: () => selectedIds().length > 0,
+            paste,
             resizeItem: (id, w, h) => dispatch({ type: "RESIZE", id, w, h }),
             finishBranch,
             editNode,
@@ -614,6 +881,29 @@ function App() {
             setPlotOverrides: (id, overrides) =>
                 dispatch({ type: "UPDATE_PLOT", id, changes: { overrides }, transient: true }),
             confirmRemovePlot,
+            // Cuts the line from a plot's own equation: the first card dropped
+            // onto the plot becomes its equation instead, or with none the
+            // plot goes (after asking).
+            removePlotTarget: (plotId) => {
+                const { nodes, plots } = getDoc();
+                const plot = plots[plotId];
+                if (!plot) return;
+                const [next, ...rest] = (plot.extra || []).filter((id) => nodes[id]);
+                if (!next) {
+                    confirmRemovePlot(plotId);
+                    return;
+                }
+                dispatch({
+                    type: "UPDATE_PLOT",
+                    id: plotId,
+                    changes: {
+                        targetId: next,
+                        extra: rest,
+                        series: [next, ...(plot.series || []).filter((id) => rest.includes(id))],
+                        view: null,
+                    },
+                });
+            },
             removePlotLine: (plotId, nodeId) => {
                 const plot = getDoc().plots[plotId];
                 if (!plot) return;
@@ -630,6 +920,8 @@ function App() {
             // ---- menus ----
             openContextMenu: (event) => {
                 const target = event.target;
+                // floating panels keep the browser's menu
+                if (target.closest(".floating-ui")) return;
                 // plain text boxes keep the browser's own menu (paste, etc.)
                 if (target.closest("input, select")) return;
                 event.preventDefault();
@@ -658,6 +950,7 @@ function App() {
                     .map((plot) => plot.id);
                 fitBox(boundingBox(doc, sizes, [...ids, ...plots]));
             },
+            toggleMinimap: () => setMinimapPreference((on) => (on === "on" ? "off" : "on")),
             zoomIn: () => transformRef.current?.zoomIn(0.25),
             zoomOut: () => transformRef.current?.zoomOut(0.25),
             resetZoom: () => {
@@ -680,6 +973,50 @@ function App() {
                 );
             },
 
+            showSidebar: () => {
+                setSidebarEntering(true);
+                setSidebarOpen("open");
+            },
+            hideSidebar: () => setSidebarOpen("closed"),
+            sidebarEntered: () => setSidebarEntering(false),
+            // popped out, the sidebar is a panel of the toolbar
+            popOutSidebar: () => {
+                setSidebarPlacement("floating");
+                setToolbarState("open");
+                setToolbarPanel("sidebar");
+            },
+            dockSidebar: () => {
+                setSidebarEntering(true);
+                setSidebarPlacement("docked");
+                setSidebarOpen("open");
+                setToolbarPanel((panel) => (panel === "sidebar" ? "none" : panel));
+            },
+            toggleToolbar: () => setToolbarState((s) => (s === "open" ? "minimized" : "open")),
+            setPanel: (panel) => setToolbarPanel(panel || "none"),
+            toggleSelectMode: () => setSelectMode((on) => !on),
+            // Shows a card or plot (from search): centered, at a readable
+            // size, glowing for a moment.
+            focusItem: (id) => {
+                const { doc, sizes } = latest.current;
+                if (!doc.nodes[id] && !doc.plots[id]) return;
+                fitBox(boundingBox(doc, sizes, [id]), Math.max(1, getTransform().scale));
+                setFlashId(null);
+                requestAnimationFrame(() => setFlashId(id));
+            },
+            leaveSelectMode: () => setSelectMode(false),
+
+            // ---- this canvas's settings ----
+            setSettings: (changes) => dispatch({ type: "SET_SETTINGS", changes }),
+            toggleCalculus: () => {
+                const on = !getDoc().settings.calculus;
+                dispatch({ type: "SET_SETTINGS", changes: { calculus: on } });
+                // turning it on opens the guide
+                if (on) {
+                    setToolbarState("open");
+                    setToolbarPanel("guide");
+                }
+            },
+
             // ---- canvases ----
             addCanvas: () => {
                 const name = uniqueName(
@@ -687,17 +1024,26 @@ function App() {
                     "Canvas"
                 );
                 setAutoFocusId(null);
-                dispatch({ type: "ADD_CANVAS", id: uuid(), name });
+                setSelection(NO_SELECTION);
+                // a new canvas looks like the current one, without calculus mode
+                dispatch({ type: "ADD_CANVAS", id: uuid(), name, settings: { ...getDoc().settings, calculus: false } });
             },
             confirmRemoveCanvas,
             renameCanvas: (id, name) => dispatch({ type: "RENAME_CANVAS", id, name }),
             switchCanvas: (id) => {
                 setAutoFocusId(null);
                 setHighlightedTreeId(null);
+                setSelection(NO_SELECTION);
                 dispatch({ type: "SWITCH_CANVAS", id });
             },
         };
-    }, [dispatch]);
+    }, [dispatch, setSidebarOpen, setSidebarPlacement, setToolbarState, setToolbarPanel, setMinimapPreference]);
+
+    React.useEffect(() => {
+        if (!flashId) return;
+        const timeout = setTimeout(() => setFlashId(null), 1600);
+        return () => clearTimeout(timeout);
+    }, [flashId]);
 
     // Ctrl/⌘+Z undoes, Ctrl+Y or Ctrl/⌘+Shift+Z redoes. Plain text boxes keep
     // their own undo; equations (MathQuill has none) use the app's history.
@@ -723,6 +1069,34 @@ function App() {
         return () => window.removeEventListener("keydown", onKey, true);
     }, [actions]);
 
+    // Copy, cut, paste, select all and delete for selected cards and plots.
+    // While typing, the keys stay with the text.
+    React.useEffect(() => {
+        const onKey = (e) => {
+            if (isTyping(e.target) || e.altKey) return;
+            // a dialog is open: its own keys only
+            if (document.querySelector(".dialog-backdrop")) return;
+            const mod = e.ctrlKey || e.metaKey;
+            const key = e.key.toLowerCase();
+            const run = (fn) => {
+                e.preventDefault();
+                fn();
+            };
+            if (mod && key === "v") run(() => actions.paste());
+            else if (mod && key === "a") run(actions.selectAll);
+            else if (!mod && !e.shiftKey && key === "s") run(actions.toggleSelectMode);
+            // Esc clears the selection, then leaves selection mode
+            else if (key === "escape" && !actions.hasSelection()) actions.leaveSelectMode();
+            else if (!actions.hasSelection()) return;
+            else if (mod && key === "c") run(actions.copySelection);
+            else if (mod && key === "x") run(actions.cutSelection);
+            else if (!mod && (key === "delete" || key === "backspace")) run(actions.deleteSelection);
+            else if (key === "escape") run(actions.clearSelection);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [actions]);
+
     // When a canvas is opened, go back to where it was left, or frame
     // everything on it the first time.
     const framedCanvas = React.useRef(null);
@@ -742,13 +1116,29 @@ function App() {
 
     // The sidebar only needs a summary of the canvases; tree counts don't
     // change while cards are dragged, so neither does this.
-    const treeCounts = app.canvases.map((c) => app.docs[c.id].trees.length).join();
+    const treeCounts = app.canvases
+        .map((c) => `${app.docs[c.id].trees.length}${app.docs[c.id].settings.calculus ? "c" : ""}`)
+        .join();
     const canvasSummaries = React.useMemo(
         () =>
-            app.canvases.map((c) => ({ ...c, trees: app.docs[c.id].trees.length })),
+            app.canvases.map((c) => ({
+                ...c,
+                trees: app.docs[c.id].trees.length,
+                calculus: app.docs[c.id].settings.calculus,
+            })),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [app.canvases, treeCounts]
     );
+
+    // what the sidebar shows, docked or in the toolbar
+    const sidebarProps = {
+        canvases: canvasSummaries,
+        activeCanvasId: app.activeId,
+        trees: doc.trees,
+        results,
+        setHighlightedTreeId,
+        actions,
+    };
 
     return (
         <Context.Provider
@@ -762,6 +1152,7 @@ function App() {
                 viewport,
                 highlightedIds,
                 hoveredCardId,
+                hoveredSourceId,
                 showMinimap,
                 autoFocusId,
                 linkDrag,
@@ -770,34 +1161,33 @@ function App() {
                 cardRequest,
                 contextMenu,
                 history,
-                lineStyle,
-                lineShape,
+                selection,
+                notice,
+                settings,
                 calculus,
+                selectMode,
+                flashId,
+                toolbar: {
+                    minimized: toolbarState === "minimized",
+                    panel: toolbarPanel === "none" ? null : toolbarPanel,
+                    sidebar: { placement: sidebarPlacement, open: sidebarOpen === "open" },
+                    sidebarContent: sidebarPlacement === "floating" && <SidebarSections {...sidebarProps} />,
+                },
                 transformRef,
                 canvasRef,
                 actions,
             }}
         >
             <div className="app">
-                <SideBar
-                    canvases={canvasSummaries}
-                    activeCanvasId={app.activeId}
-                    trees={doc.trees}
-                    results={results}
-                    scale={scale}
-                    showMinimap={showMinimap}
-                    setShowMinimap={setShowMinimap}
-                    setHighlightedTreeId={setHighlightedTreeId}
-                    themePreference={themePreference}
-                    setThemePreference={setThemePreference}
-                    lineStyle={lineStyle}
-                    setLineStyle={setLineStyle}
-                    lineShape={lineShape}
-                    setLineShape={setLineShape}
-                    calculus={calculus}
-                    setCalculus={setCalculusPreference}
-                    actions={actions}
-                />
+                {sidebarPlacement === "docked" && sidebarOpen === "open" && (
+                    <SideBar
+                        {...sidebarProps}
+                        entering={sidebarEntering}
+                        onEntered={actions.sidebarEntered}
+                        onPopOut={actions.popOutSidebar}
+                        onHide={actions.hideSidebar}
+                    />
+                )}
                 <Canvas />
             </div>
             {confirmDialog && <ConfirmDialog dialog={confirmDialog} onClose={actions.closeConfirm} />}

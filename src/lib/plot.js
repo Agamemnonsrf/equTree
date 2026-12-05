@@ -91,11 +91,19 @@ export const sliderRange = (base, value) => {
     return [Math.min(center - span, value), Math.max(center + span, value)];
 };
 
+// Samples sit on a fixed grid of x values (multiples of the step), not
+// spread from the left edge of the view: panning then keeps sampling the
+// same points, so sharp dips and peaks keep their shape instead of jumping
+// around as the samples slide over them.
 const sample = (from, to, samples, valuesAtX) => {
     const xs = [];
     const columns = [];
-    for (let i = 0; i < samples; i++) {
-        const x = from + ((to - from) * i) / (samples - 1);
+    const step = (to - from) / Math.max(1, samples - 1);
+    if (!(step > 0)) return { xs, columns };
+    const first = Math.floor(from / step);
+    const last = Math.ceil(to / step);
+    for (let k = first; k <= last; k++) {
+        const x = k * step;
         xs.push(x);
         columns.push(valuesAtX(x));
     }

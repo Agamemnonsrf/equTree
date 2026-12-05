@@ -2,6 +2,7 @@ import React from "react";
 import { addStyles, EditableMathField, StaticMathField } from "react-mathquill";
 import { usePointerDrag } from "../hooks/usePointerDrag";
 import { MIN_CARD_SIZE } from "../lib/layout";
+import { variableAt, variablesIn } from "../lib/mathHover";
 import { Icon } from "./Icons";
 import { InlineRename } from "./InlineRename";
 import { ResizeHandle } from "./ResizeHandle";
@@ -17,6 +18,21 @@ const OPERATOR_NAMES =
 const INTERACTIVE = "button, input, select, textarea, .no-drag, .mq-editable-field";
 
 const stopPropagation = (e) => e.stopPropagation();
+
+// Ctrl/⌘+click on a card or plot adds it to the selection, or takes it out.
+export const useModClickSelect = (id, actions) =>
+    React.useCallback(
+        (e) => {
+            if (e.button !== 0 || !(e.ctrlKey || e.metaKey) || e.target.closest(".link-port")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (document.activeElement && document.activeElement !== document.body) {
+                document.activeElement.blur();
+            }
+            actions.toggleSelected(id);
+        },
+        [id, actions]
+    );
 
 const doneBlockedReason = (result) => {
     if (result.error) return result.error;
@@ -36,6 +52,8 @@ const EquCardView = ({
     autoFocus,
     linkState,
     groupDragging,
+    selected,
+    flash,
     request,
     calculus,
     actions,
@@ -49,57 +67,21 @@ const EquCardView = ({
     const [isNamingVar, setIsNamingVar] = React.useState(false);
     const [renaming, setRenaming] = React.useState(false);
     const [dragging, setDragging] = React.useState(false);
-
-    // the card's width as last laid out, which is where a resize starts from
-    const lastWidthRef = React.useRef(null);
+    const toggleOnModClick = useModClickSelect(node.id, actions);
 
     // Report the card's (and its tab's) size so connectors and layout can
     // use it.
     React.useLayoutEffect(() => {
         const el = cardRef.current;
         const tab = tabRef.current;
-        const report = () => {
-            lastWidthRef.current = el.offsetWidth;
+        const report = () =>
             actions.reportSize(node.id, el.offsetWidth, el.offsetHeight, tab.offsetWidth);
-        };
         report();
         const observer = new ResizeObserver(report);
         observer.observe(el);
         observer.observe(tab);
         return () => observer.disconnect();
     }, [node.id, actions]);
-
-    // When the result or the equation changes the card's width (a long value
-    // like 0.0000021), ease to the new width instead of jumping. The card is
-    // pinned at its old width and then let go to the new one with a short
-    // CSS transition; connectors follow along through the size reports.
-    React.useLayoutEffect(() => {
-        const el = cardRef.current;
-        const from = lastWidthRef.current;
-        el.classList.remove("equ-card-resizing");
-        el.style.width = "";
-        const to = el.offsetWidth;
-        if (from === null || Math.abs(to - from) < 1) return;
-
-        el.style.width = `${from}px`;
-        el.getBoundingClientRect(); // apply the old width before the transition starts
-        el.classList.add("equ-card-resizing");
-        el.style.width = `${to}px`;
-
-        const settle = () => {
-            el.classList.remove("equ-card-resizing");
-            el.style.width = "";
-        };
-        const onEnd = (e) => {
-            if (e.target === el && e.propertyName === "width") settle();
-        };
-        el.addEventListener("transitionend", onEnd);
-        const fallback = setTimeout(settle, 400); // in case transitionend never fires
-        return () => {
-            el.removeEventListener("transitionend", onEnd);
-            clearTimeout(fallback);
-        };
-    }, [result.display, result.error, node.latex]);
 
     // Keep touches on a card from panning the canvas; mouse presses are
     // stopped through onMouseDown below.
@@ -121,8 +103,9 @@ const EquCardView = ({
         actions.clearCardRequest();
     }, [request, locked, actions]);
 
-    // Dragging moves the card; Shift+drag moves it with everything below it
-    // (the whole tree, from a root). Either way it's one undo step.
+    // Dragging moves the card, or everything selected if it's selected;
+    // Shift+drag moves it with everything below it (the whole tree, from a
+    // root). Either way it's one undo step.
     const startDrag = usePointerDrag({
         onStart: (e) => {
             if (e.target.closest(INTERACTIVE)) return false;
@@ -130,17 +113,10 @@ const EquCardView = ({
             actions.setMoving("drag", true);
             actions.beginGesture();
             const scale = actions.getScale();
-            if (!e.shiftKey) return { scale, x: node.x, y: node.y };
-            const ids = actions.branchIds(node.id);
-            const doc = actions.getDoc();
-            const starts = Object.fromEntries(
-                ids.map((id) => {
-                    const item = doc.nodes[id] || doc.plots[id];
-                    return [id, { x: item.x, y: item.y }];
-                })
-            );
+            const ids = e.shiftKey ? actions.branchIds(node.id) : actions.selectionToDrag(node.id);
+            if (!ids) return { scale, x: node.x, y: node.y };
             actions.setGroupDrag(ids);
-            return { scale, starts };
+            return { scale, starts: actions.positionsOf(ids) };
         },
         onMove: (dx, dy, e, start) => {
             const mx = dx / start.scale;
@@ -225,19 +201,76 @@ const EquCardView = ({
         linkState && `equ-card-link-${linkState}`,
         dragging && "equ-card-dragging",
         groupDragging && "equ-card-group-dragging",
+        selected && "item-selected",
+        flash && "item-flash",
     ]
         .filter(Boolean)
         .join(" ");
+
+    // In a locked equation, the variable under the mouse lights up, along
+    // with the card it comes from.
+    const hoveredVariable = React.useRef(null);
+    const clearVariableHover = React.useCallback(() => {
+        if (!hoveredVariable.current) return;
+        hoveredVariable.current.elements.forEach((el) => el.classList.remove("mq-var-hovered"));
+        hoveredVariable.current = null;
+        actions.setHoveredVariable(node.id, null);
+    }, [actions, node.id]);
+    const hoverVariable = (e) => {
+        if (e.buttons !== 0) return;
+        const found = variableAt(e.target, e.currentTarget);
+        const current = hoveredVariable.current;
+        if (found && current && found.elements[0] === current.elements[0]) return;
+        clearVariableHover();
+        if (found && actions.setHoveredVariable(node.id, found.name)) {
+            found.elements.forEach((el) => el.classList.add("mq-var-hovered"));
+            hoveredVariable.current = found;
+        }
+    };
+    // unlocking (or a new equation) drops the hover
+    React.useEffect(() => clearVariableHover, [locked, node.latex, clearVariableHover]);
+
+    // A faint box marks each variable that comes from another card, as a
+    // hint that hovering it shows which.
+    const equationRef = React.useRef(null);
+    const inputNamesKey = actions.inputNames(node.id).join();
+    React.useEffect(() => {
+        const root = equationRef.current;
+        if (!locked || !root) return;
+        const names = new Set(inputNamesKey.split(","));
+        const marked = [];
+        variablesIn(root)
+            .filter((variable) => names.has(variable.name))
+            .forEach(({ elements }) =>
+                elements.forEach((el, i) => {
+                    el.classList.add("mq-var-linked");
+                    if (i === 0) el.classList.add("mq-var-first");
+                    if (i === elements.length - 1) el.classList.add("mq-var-last");
+                    marked.push(el);
+                })
+            );
+        return () => marked.forEach((el) => el.classList.remove("mq-var-linked", "mq-var-first", "mq-var-last"));
+    }, [locked, node.latex, inputNamesKey]);
 
     const renderResult = () => {
         if (result.display !== undefined) {
             return <span className="result-value">= {result.display}</span>;
         }
         if (result.kind === "parse" || result.kind === "eval") {
-            return <span className="result-error">{result.error}</span>;
+            return (
+                <span className="result-note result-note-error" role="alert">
+                    <Icon name="warning" className="result-note-icon" />
+                    <span>{result.error}</span>
+                </span>
+            );
         }
         if (result.kind === "child") {
-            return <span className="result-muted">{result.error}</span>;
+            return (
+                <span className="result-note">
+                    <Icon name="clock" className="result-note-icon" />
+                    <span>{result.error}</span>
+                </span>
+            );
         }
         return <span className="result-muted">= ?</span>;
     };
@@ -254,21 +287,17 @@ const EquCardView = ({
                 ref={cardRef}
                 data-id={node.id}
                 style={{ minWidth: node.w || undefined, minHeight: node.h || undefined }}
+                onPointerDownCapture={toggleOnModClick}
                 onPointerDown={locked ? startDrag : undefined}
-                onMouseEnter={(e) => e.buttons === 0 && actions.setHoveredCard(node.id)}
-                onMouseLeave={() => actions.setHoveredCard(null)}
-                title={
-                    locked
-                        ? "Locked: drag from anywhere to move (Shift+drag moves the whole branch)"
-                        : undefined
-                }
             >
                 <div
                     className="equCard-varBox drag-handle"
                     ref={tabRef}
                     onPointerDown={locked ? undefined : startDrag}
                     onDoubleClick={() => setRenaming(true)}
-                    title="Drag to move · Shift+drag to move the whole branch · double-click to rename"
+                    // hovering the name highlights everything the card is computed from
+                    onMouseEnter={(e) => e.buttons === 0 && actions.setHoveredCard(node.id)}
+                    onMouseLeave={() => actions.setHoveredCard(null)}
                 >
                     <Icon name={locked ? "lock" : "grip"} className="tab-icon" />
                     {renaming ? (
@@ -283,38 +312,33 @@ const EquCardView = ({
                             onCancel={() => setRenaming(false)}
                         />
                     ) : (
-                        <>
-                            <span className="tab-label">{label}</span>
-                            <button
-                                className="tab-rename-btn"
-                                onClick={() => setRenaming(true)}
-                                title={isRoot ? "Rename tree" : `Rename ${label}`}
-                                aria-label={isRoot ? "Rename tree" : `Rename ${label}`}
-                            >
-                                <Icon name="pencil" />
-                            </button>
-                        </>
+                        <span className="tab-label">{label}</span>
                     )}
                     {result.unused && (
-                        <span className="badge" title="Its parent's equation doesn't use this variable">
+                        <span className="badge">
                             unused
                         </span>
                     )}
                     {result.duplicate && (
-                        <span className="badge" title="Another card already defines this variable">
+                        <span className="badge">
                             duplicate
                         </span>
                     )}
                     <span
                         className="link-port no-drag"
                         onPointerDown={startLink}
-                        title={`Drag onto another card to use ${label || "this"} there too`}
+                        aria-label={`Drag onto another card to use ${label || "this"} there too`}
                     />
                 </div>
 
                 <div className="equ-card-body">
                     <div className="equ-field-container" onMouseDown={focusField}>
-                        <div className={`equ-field ${locked ? "locked" : ""}`}>
+                        <div
+                            ref={equationRef}
+                            className={`equ-field ${locked ? "locked" : ""}`}
+                            onMouseMove={locked ? hoverVariable : undefined}
+                            onMouseLeave={locked ? clearVariableHover : undefined}
+                        >
                             {locked ? (
                                 <StaticMathField className="equ-math">{node.latex}</StaticMathField>
                             ) : (
@@ -342,14 +366,13 @@ const EquCardView = ({
                                 <span key={name} className="chip-split">
                                     <button
                                         className="chip"
-                                        title={`Add a card for ${name}`}
+                                        aria-label={`Add a card for ${name}`}
                                         onClick={() => actions.addChild(node.id, name)}
                                     >
                                         + {name}
                                     </button>
                                     <button
                                         className="chip chip-remove"
-                                        title={`Remove ${name} from the equation`}
                                         aria-label={`Remove ${name} from the equation`}
                                         onClick={() => actions.removeFromEquation(node.id, name)}
                                     >
@@ -368,7 +391,7 @@ const EquCardView = ({
                             key="edit"
                             className="icon-btn icon-pop"
                             onClick={() => actions.editNode(node.id)}
-                            title="Unlock to edit"
+                            aria-label="Unlock to edit"
                         >
                             <Icon name="edit" />
                         </button>
@@ -378,7 +401,7 @@ const EquCardView = ({
                             className="icon-btn icon-pop"
                             disabled={!canFinish}
                             onClick={() => finishRef.current()}
-                            title={canFinish ? "Done (Enter): lock this branch" : doneBlockedReason(result)}
+                            aria-label={canFinish ? "Done (Enter): lock this branch" : doneBlockedReason(result)}
                         >
                             <Icon name="check" />
                         </button>
@@ -387,7 +410,7 @@ const EquCardView = ({
                     <button
                         className="icon-btn"
                         onClick={() => actions.addPlot(node.id)}
-                        title="Plot this equation"
+                        aria-label="Plot this equation"
                     >
                         <Icon name="chart" />
                     </button>
@@ -395,7 +418,7 @@ const EquCardView = ({
                         <button
                             className="icon-btn"
                             onClick={() => actions.detachNode(node.id)}
-                            title="Disconnect into a tree of its own"
+                            aria-label="Disconnect into a tree of its own"
                         >
                             <Icon name="unlink" />
                         </button>
@@ -404,7 +427,7 @@ const EquCardView = ({
                         <button
                             className={`icon-btn plus-btn ${isNamingVar ? "open" : ""}`}
                             onClick={() => setIsNamingVar((open) => !open)}
-                            title={isNamingVar ? "Close" : "Add a variable"}
+                            aria-label={isNamingVar ? "Close" : "Add a variable"}
                             aria-expanded={isNamingVar}
                         >
                             <Icon name="plus" />
@@ -414,7 +437,7 @@ const EquCardView = ({
                         <button
                             className="icon-btn icon-btn-danger"
                             onClick={() => actions.confirmDeleteNode(node.id)}
-                            title={`Delete ${node.variable}`}
+                            aria-label={`Delete ${node.variable}`}
                         >
                             <Icon name="trash" />
                         </button>
