@@ -120,6 +120,107 @@ const useShiftCrosshair = (canvasRef) => {
 
 // When the canvas's left edge moves (the sidebar comes or goes), the view
 // shifts the other way in the same frame, so the cards stay still on screen.
+// A long press with a finger opens the same menu as a right-click (iOS
+// never sends a contextmenu event for touch; Android does, so whichever
+// comes first wins and the other is ignored).
+const LONG_PRESS_MS = 520;
+const LONG_PRESS_SLOP = 10;
+const useLongPress = (canvasRef, actions) => {
+    React.useEffect(() => {
+        const el = canvasRef.current;
+        let timer = null;
+        let start = null;
+        let firedAt = 0;
+        const touches = new Set();
+        const cancel = () => {
+            clearTimeout(timer);
+            timer = null;
+        };
+        const down = (e) => {
+            if (e.pointerType !== "touch") return;
+            touches.add(e.pointerId);
+            cancel();
+            // two fingers: pinching, not pressing
+            if (touches.size > 1) return;
+            if (e.target.closest(".floating-ui, input, select, textarea, button")) return;
+            start = { x: e.clientX, y: e.clientY, target: e.target };
+            timer = setTimeout(() => {
+                timer = null;
+                firedAt = Date.now();
+                actions.openContextMenu({
+                    target: start.target,
+                    clientX: start.x,
+                    clientY: start.y,
+                    preventDefault: () => {},
+                });
+                if (navigator.vibrate) navigator.vibrate(10);
+            }, LONG_PRESS_MS);
+        };
+        const move = (e) => {
+            if (!timer || e.pointerType !== "touch" || !start) return;
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_SLOP) cancel();
+        };
+        const up = (e) => {
+            touches.delete(e.pointerId);
+            cancel();
+        };
+        // the browser's own long-press menu, after ours already opened
+        const nativeMenu = (e) => {
+            if (Date.now() - firedAt < 1500) {
+                e.preventDefault();
+                e.stopPropagation();
+            } else {
+                cancel();
+            }
+        };
+        el.addEventListener("pointerdown", down, true);
+        el.addEventListener("pointermove", move, true);
+        el.addEventListener("pointerup", up, true);
+        el.addEventListener("pointercancel", up, true);
+        el.addEventListener("contextmenu", nativeMenu, true);
+        return () => {
+            cancel();
+            el.removeEventListener("pointerdown", down, true);
+            el.removeEventListener("pointermove", move, true);
+            el.removeEventListener("pointerup", up, true);
+            el.removeEventListener("pointercancel", up, true);
+            el.removeEventListener("contextmenu", nativeMenu, true);
+        };
+    }, [canvasRef, actions]);
+};
+
+// On a phone, typing into a card that's zoomed out too far to read brings
+// it up to a readable size, in the top part of the screen that the keyboard
+// leaves free.
+const useReachOnFocus = (canvasRef, transformRef, compact) => {
+    React.useEffect(() => {
+        if (!compact) return undefined;
+        const el = canvasRef.current;
+        const onFocus = (e) => {
+            const target = e.target;
+            if (!target.closest(".equ-card, .plot-card, .var-popup") || target.closest(".floating-ui")) return;
+            const t = transformRef.current;
+            if (!t) return;
+            const { scale, positionX, positionY } = t.instance.transformState;
+            const area = el.getBoundingClientRect();
+            const field = target.closest(".var-popup, .equ-field-container, .plot-card") || target;
+            const box = field.getBoundingClientRect();
+            const cx = box.left + box.width / 2 - area.left;
+            const cy = box.top + box.height / 2 - area.top;
+            const readable = scale >= 0.85;
+            const inView = cx > 0 && cx < area.width && cy > 50 && cy < area.height * 0.45;
+            if (readable && inView) return;
+            const s = Math.max(scale, 1);
+            // the field's point on the content, put at the top third of the screen
+            const x = (cx - positionX) / scale;
+            const y = (cy - positionY) / scale;
+            t.setTransform(area.width / 2 - x * s, area.height * 0.3 - y * s, s, 300, "easeOut");
+        };
+        el.addEventListener("focusin", onFocus);
+        return () => el.removeEventListener("focusin", onFocus);
+    }, [canvasRef, transformRef, compact]);
+};
+
 const useStayPut = (canvasRef, transformRef) => {
     React.useLayoutEffect(() => {
         const el = canvasRef.current;
@@ -164,6 +265,7 @@ export const Canvas = () => {
         toolbar,
         flashId,
         calculus,
+        compact,
         transformRef,
         canvasRef,
         actions,
@@ -171,6 +273,8 @@ export const Canvas = () => {
     const marquee = useMarquee(canvasRef, actions, selectMode);
     useShiftCrosshair(canvasRef);
     useStayPut(canvasRef, transformRef);
+    useLongPress(canvasRef, actions);
+    useReachOnFocus(canvasRef, transformRef, compact);
     const selectedCount = [...selection].filter((id) => doc.nodes[id] || doc.plots[id]).length;
 
     // The grid is its own layer, slightly bigger than the canvas. Panning only
@@ -337,6 +441,7 @@ export const Canvas = () => {
                 settings={settings}
                 scale={scale}
                 showMinimap={showMinimap}
+                compact={compact}
                 doc={doc}
                 results={results}
                 actions={actions}

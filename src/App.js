@@ -7,6 +7,7 @@ import { Context } from "./context/context";
 import { useAppState, docReducer, getSubtreeIds, getTreeIds, VARIABLE_NAME } from "./hooks/useTree";
 import { useTheme } from "./hooks/useTheme";
 import { usePreference } from "./hooks/usePreference";
+import { COMPACT_QUERY, useMediaQuery } from "./hooks/useMediaQuery";
 import { evaluateAll, setCalculusMode } from "./lib/evaluate";
 import { defaultPlotFor } from "./lib/plot";
 import { removeVariable } from "./lib/latexEdit";
@@ -116,6 +117,10 @@ function App() {
     // the sidebar sits at the side or floats over the canvas, and can be hidden
     const [sidebarPlacement, setSidebarPlacement] = usePreference("equtree:sidebar", "docked", ["docked", "floating"]);
     const [sidebarOpen, setSidebarOpen] = usePreference("equtree:sidebar-open", "open", ["open", "closed"]);
+    // On a phone the docked sidebar is a drawer over the canvas instead,
+    // closed until it's asked for.
+    const compact = useMediaQuery(COMPACT_QUERY);
+    const [drawerOpen, setDrawerOpen] = React.useState(false);
     // the docked sidebar slides in when it's shown again
     const [sidebarEntering, setSidebarEntering] = React.useState(false);
     // the floating toolbar can be minimized; one of its panels can be open
@@ -156,7 +161,8 @@ function App() {
     const [viewport, setViewport] = React.useState({ w: 0, h: 0 });
     const [highlightedTreeId, setHighlightedTreeId] = React.useState(null);
     const [minimapPreference, setMinimapPreference] = usePreference("equtree:minimap", "on", ["on", "off"]);
-    const showMinimap = minimapPreference === "on";
+    // no room for the minimap on a phone
+    const showMinimap = minimapPreference === "on" && !compact;
     const [autoFocusId, setAutoFocusId] = React.useState(null);
     const [linkDrag, setLinkDrag] = React.useState(null);
     const [connectRequest, setConnectRequest] = React.useState(null);
@@ -199,7 +205,7 @@ function App() {
     // Actions read the latest state through refs so they can stay stable,
     // which lets memoized cards ignore unrelated updates.
     const latest = React.useRef();
-    latest.current = { app, doc, sizes, viewport, showMinimap, results, linkDrag, history, selection };
+    latest.current = { app, doc, sizes, viewport, showMinimap, results, linkDrag, history, selection, compact };
 
     React.useEffect(() => {
         const el = canvasRef.current;
@@ -975,12 +981,17 @@ function App() {
 
             showSidebar: () => {
                 setSidebarEntering(true);
-                setSidebarOpen("open");
+                if (latest.current.compact) setDrawerOpen(true);
+                else setSidebarOpen("open");
             },
-            hideSidebar: () => setSidebarOpen("closed"),
+            hideSidebar: () => {
+                if (latest.current.compact) setDrawerOpen(false);
+                else setSidebarOpen("closed");
+            },
             sidebarEntered: () => setSidebarEntering(false),
             // popped out, the sidebar is a panel of the toolbar
             popOutSidebar: () => {
+                setDrawerOpen(false);
                 setSidebarPlacement("floating");
                 setToolbarState("open");
                 setToolbarPanel("sidebar");
@@ -1130,6 +1141,23 @@ function App() {
         [app.canvases, treeCounts]
     );
 
+    // On a phone, picking a canvas or a tree in the drawer closes it, so the
+    // canvas can be seen.
+    const sidebarActions = React.useMemo(() => {
+        if (!compact) return actions;
+        const thenClose = (action) => (...args) => {
+            setDrawerOpen(false);
+            return action(...args);
+        };
+        return {
+            ...actions,
+            addCanvas: thenClose(actions.addCanvas),
+            switchCanvas: thenClose(actions.switchCanvas),
+            addTree: thenClose(actions.addTree),
+            focusTree: thenClose(actions.focusTree),
+        };
+    }, [compact, actions]);
+
     // what the sidebar shows, docked or in the toolbar
     const sidebarProps = {
         canvases: canvasSummaries,
@@ -1137,7 +1165,7 @@ function App() {
         trees: doc.trees,
         results,
         setHighlightedTreeId,
-        actions,
+        actions: sidebarActions,
     };
 
     return (
@@ -1170,18 +1198,20 @@ function App() {
                 toolbar: {
                     minimized: toolbarState === "minimized",
                     panel: toolbarPanel === "none" ? null : toolbarPanel,
-                    sidebar: { placement: sidebarPlacement, open: sidebarOpen === "open" },
+                    sidebar: { placement: sidebarPlacement, open: compact ? drawerOpen : sidebarOpen === "open" },
                     sidebarContent: sidebarPlacement === "floating" && <SidebarSections {...sidebarProps} />,
                 },
+                compact,
                 transformRef,
                 canvasRef,
                 actions,
             }}
         >
-            <div className="app">
-                {sidebarPlacement === "docked" && sidebarOpen === "open" && (
+            <div className={`app ${compact ? "app-compact" : ""}`}>
+                {sidebarPlacement === "docked" && (compact ? drawerOpen : sidebarOpen === "open") && (
                     <SideBar
                         {...sidebarProps}
+                        drawer={compact}
                         entering={sidebarEntering}
                         onEntered={actions.sidebarEntered}
                         onPopOut={actions.popOutSidebar}

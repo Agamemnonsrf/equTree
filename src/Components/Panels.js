@@ -50,6 +50,7 @@ export const CanvasToolbar = ({
     settings,
     scale,
     showMinimap,
+    compact,
     doc,
     results,
     actions,
@@ -122,14 +123,14 @@ export const CanvasToolbar = ({
                     <span className="toolbar-divider" />
                     <ToolButton
                         icon="select"
-                        label="Select"
+                        label={compact ? undefined : "Select"}
                         pressed={selectMode}
                         title="Selection mode (S): drag on the empty canvas to select cards (or hold Shift any time). Drag with the middle button to pan."
                         onClick={actions.toggleSelectMode}
                     />
                     <ToolButton
                         icon="integral"
-                        label="Calculus"
+                        label={compact ? undefined : "Calculus"}
                         pressed={calculus}
                         className="tool-btn-calculus"
                         title={
@@ -140,19 +141,26 @@ export const CanvasToolbar = ({
                         onClick={actions.toggleCalculus}
                     />
                     <span className="toolbar-divider" />
-                    <ToolButton icon="zoom-out" title="Zoom out" onClick={actions.zoomOut} />
-                    <button className="tool-btn tool-btn-zoom" onClick={actions.resetZoom} title="Back to 100%">
-                        {Math.round(scale * 100)}%
-                    </button>
-                    <ToolButton icon="zoom-in" title="Zoom in" onClick={actions.zoomIn} />
+                    {/* on a phone, pinch to zoom */}
+                    {!compact && (
+                        <>
+                            <ToolButton icon="zoom-out" title="Zoom out" onClick={actions.zoomOut} />
+                            <button className="tool-btn tool-btn-zoom" onClick={actions.resetZoom} title="Back to 100%">
+                                {Math.round(scale * 100)}%
+                            </button>
+                            <ToolButton icon="zoom-in" title="Zoom in" onClick={actions.zoomIn} />
+                        </>
+                    )}
                     <ToolButton icon="fit" title="Fit all" onClick={actions.fitAll} />
                     <ToolButton icon="tidy" title="Tidy layout: arrange every tree neatly" onClick={actions.tidy} />
-                    <ToolButton
-                        icon="map"
-                        pressed={showMinimap}
-                        title={showMinimap ? "Hide the minimap" : "Show the minimap"}
-                        onClick={actions.toggleMinimap}
-                    />
+                    {!compact && (
+                        <ToolButton
+                            icon="map"
+                            pressed={showMinimap}
+                            title={showMinimap ? "Hide the minimap" : "Show the minimap"}
+                            onClick={actions.toggleMinimap}
+                        />
+                    )}
                     <span className="toolbar-divider" />
                     <ToolButton
                         icon="search"

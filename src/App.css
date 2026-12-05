@@ -123,6 +123,8 @@ body {
     position: relative;
     display: flex;
     height: 100vh;
+    /* phones: the height left by the browser's own bars */
+    height: 100dvh;
     width: 100vw;
     overflow: hidden;
 }
@@ -198,7 +200,7 @@ textarea {
 .sidebar {
     width: 260px;
     flex-shrink: 0;
-    height: 100vh;
+    height: 100%;
     overflow: hidden;
     background-color: var(--sidebar-bg);
     color: var(--text);
@@ -3305,4 +3307,107 @@ textarea {
     padding: 0 6px;
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Phones ---------- */
+
+/* The canvas pans and pinches itself, so the browser shouldn't scroll,
+   zoom the page or pull to refresh underneath it. */
+html,
+body {
+    overscroll-behavior: none;
+}
+
+.canvas {
+    touch-action: none;
+}
+
+.toolbar-panel-body,
+.sidebar-scroll,
+.context-menu {
+    touch-action: pan-y;
+}
+
+button,
+.list-item {
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* The sidebar as a drawer over the canvas, above a shade that closes it. */
+.sidebar-drawer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(300px, 86vw);
+    z-index: 40;
+    padding-left: env(safe-area-inset-left);
+}
+
+.sidebar-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 39;
+    background-color: rgba(0, 0, 0, 0.35);
+    animation: fade-in 200ms var(--ease) both;
+}
+
+.sidebar-shade.is-closing {
+    animation: fade-out 180ms var(--ease) both;
+    pointer-events: none;
+}
+
+@keyframes fade-out {
+    to {
+        opacity: 0;
+    }
+}
+
+/* Without a mouse there's no hover, so buttons that wait for one are
+   always shown. */
+@media (hover: none) {
+    .list-item-buttons {
+        opacity: 1;
+    }
+}
+
+@media (pointer: coarse) {
+    .list-item-button {
+        width: 36px;
+        height: 36px;
+    }
+
+    .sidebar-header-buttons .icon-btn {
+        width: 40px;
+        height: 40px;
+        padding: 9px;
+    }
+}
+
+.app-compact .floating-toolbar {
+    max-width: calc(100vw - 20px);
+    gap: 1px;
+}
+
+.app-compact .toolbar-divider {
+    margin: 0 2px;
+}
+
+.app-compact .toolbar-panel,
+.app-compact .toolbar-panel-sidebar {
+    width: min(320px, calc(100vw - 20px));
+}
+
+/* the toolbar is along the top, so selections are handled at the bottom */
+.app-compact .selection-bar {
+    top: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+/* no room beside a card on a phone: the new variable panel opens below it */
+.app-compact .var-popup {
+    left: 0;
+    top: calc(100% + 12px);
+    width: min(310px, calc(100vw - 40px));
+    transform-origin: left top;
 }

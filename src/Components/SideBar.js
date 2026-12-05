@@ -215,7 +215,7 @@ export const SidebarSections = React.memo(function SidebarSections({
                         Right-click a root to copy its whole tree.
                     </li>
                     <li>
-                        Right-click a card, plot or the canvas for more actions.{" "}
+                        Right-click (or long-press) a card, plot or the canvas for more actions.{" "}
                         <b>Ctrl+Z</b> undoes, <b>Ctrl+Y</b> redoes.
                     </li>
                     <li>Double-click any name to rename it. Drag a card's corner to resize it.</li>
@@ -232,11 +232,13 @@ export const SidebarSections = React.memo(function SidebarSections({
 // The sidebar docked at the side. Hiding it slides it away first, and when
 // it comes back (`entering`) it slides in; while sliding it floats over the
 // canvas, which already has its final width, so only a transform animates.
-export const SideBar = React.memo(function SideBar({ onPopOut, onHide, entering, onEntered, ...sections }) {
+// On a phone (`drawer`) it slides over the canvas instead, above a shade
+// that closes it when tapped.
+export const SideBar = React.memo(function SideBar({ onPopOut, onHide, entering, onEntered, drawer, ...sections }) {
     const [closing, setClosing] = React.useState(false);
-    return (
+    const aside = (
         <aside
-            className={`sidebar ${closing ? "is-closing" : entering ? "is-opening" : ""}`}
+            className={`sidebar ${drawer ? "sidebar-drawer" : ""} ${closing ? "is-closing" : entering ? "is-opening" : ""}`}
             onAnimationEnd={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.animationName === "sidebar-slide-out") onHide();
@@ -269,5 +271,16 @@ export const SideBar = React.memo(function SideBar({ onPopOut, onHide, entering,
                 <SidebarSections {...sections} />
             </div>
         </aside>
+    );
+    if (!drawer) return aside;
+    return (
+        <>
+            <div
+                className={`sidebar-shade ${closing ? "is-closing" : ""}`}
+                onClick={() => setClosing(true)}
+                aria-hidden="true"
+            />
+            {aside}
+        </>
     );
 });
