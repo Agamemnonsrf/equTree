@@ -13,21 +13,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: List revisions
-        run: npx --yes surge@0.58.1 equtree.surge.sh revs | tee revs.txt
+      - name: Pull revision 1793398981427
+        run: npx --yes surge@0.58.1 equtree.surge.sh pull 1793398981427
         env:
           SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
-      - name: Pull every older revision
+      - name: Extract source from source maps
         run: |
-          mkdir -p revs
-          for rev in $(grep -oE '[0-9]{12,}' revs.txt | sort -u); do
-            mkdir -p "revs/$rev" && (cd "revs/$rev" && npx --yes surge@0.58.1 equtree.surge.sh pull "$rev" || true)
-          done
-          cp revs.txt revs/
-          find revs -maxdepth 3 | head -100
-        env:
-          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: surge-revisions
-          path: revs
+          ls -la equtree.surge.sh/static/js equtree.surge.sh/static/css
+          cat equtree.surge.sh/index.html
+          mkdir -p out
+          node -e '
+            const fs = require("fs"), path = require("path");
+            const dir = "equtree.surge.sh/static";
+            for (const sub of ["js", "css"]) for (const f of fs.readdirSync(path.join(dir, sub))) {
+              if (!f.endsWith(".map")) continue;
+              const m = JSON.parse(fs.readFileSync(path.join(dir, sub, f), "utf8"));
+              m.sources.forEach((s, i) => {
+                if (!m.sourcesContent || m.sourcesContent[i] == null || s.includes("node_modules") || s.startsWith("webpack/")) return;
+                const out = path.join("out", s.replace(/^(\.\.\/)+/, "").replace(/^webpack:\/\/\/?/, ""));
+                fs.mkdirSync(path.dirname(out), { recursive: true });
+                fs.writeFileSync(out, m.sourcesContent[i]);
+                console.log(f, "->", out);
+              });
+            }'
+          cp equtree.surge.sh/index.html out/built-index.html
+          cp equtree.surge.sh/asset-manifest.json out/ || true
+          (cd equtree.surge.sh && ls -la) > out/files.txt
+          tar czf src.tgz -C out . && echo "BEGIN-B64" && base64 -w 0 src.tgz && echo && echo "END-B64"
