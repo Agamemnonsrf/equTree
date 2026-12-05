@@ -17,26 +17,8 @@ jobs:
         run: npx --yes surge@0.58.1 equtree.surge.sh pull 1793398981427
         env:
           SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
-      - name: Extract source from source maps
+      - name: Dump public files
         run: |
-          ls -la equtree.surge.sh/static/js equtree.surge.sh/static/css
-          cat equtree.surge.sh/index.html
-          mkdir -p out
-          node -e '
-            const fs = require("fs"), path = require("path");
-            const dir = "equtree.surge.sh/static";
-            for (const sub of ["js", "css"]) for (const f of fs.readdirSync(path.join(dir, sub))) {
-              if (!f.endsWith(".map")) continue;
-              const m = JSON.parse(fs.readFileSync(path.join(dir, sub, f), "utf8"));
-              m.sources.forEach((s, i) => {
-                if (!m.sourcesContent || m.sourcesContent[i] == null || s.includes("node_modules") || s.startsWith("webpack/")) return;
-                const out = path.join("out", s.replace(/^(\.\.\/)+/, "").replace(/^webpack:\/\/\/?/, ""));
-                fs.mkdirSync(path.dirname(out), { recursive: true });
-                fs.writeFileSync(out, m.sourcesContent[i]);
-                console.log(f, "->", out);
-              });
-            }'
-          cp equtree.surge.sh/index.html out/built-index.html
-          cp equtree.surge.sh/asset-manifest.json out/ || true
-          (cd equtree.surge.sh && ls -la) > out/files.txt
-          tar czf src.tgz -C out . && echo "BEGIN-B64" && base64 -w 0 src.tgz && echo && echo "END-B64"
+          cd equtree.surge.sh && ls -la
+          tar czf ../pub.tgz --exclude=static --exclude=.surge --exclude=CNAME . && cd ..
+          echo "BEGIN-B64" && base64 -w 0 pub.tgz && echo && echo "END-B64"
