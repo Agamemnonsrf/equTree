@@ -1,0 +1,33 @@
+name: Recover older Surge revision
+
+on:
+  push:
+    branches: [master]
+    paths: [.github/workflows/recover.yml]
+  workflow_dispatch:
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: List revisions
+        run: npx --yes surge@0.58.1 equtree.surge.sh revs | tee revs.txt
+        env:
+          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
+      - name: Pull every older revision
+        run: |
+          mkdir -p revs
+          for rev in $(grep -oE '[0-9]{12,}' revs.txt | sort -u); do
+            mkdir -p "revs/$rev" && (cd "revs/$rev" && npx --yes surge@0.58.1 equtree.surge.sh pull "$rev" || true)
+          done
+          cp revs.txt revs/
+          find revs -maxdepth 3 | head -100
+        env:
+          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surge-revisions
+          path: revs
