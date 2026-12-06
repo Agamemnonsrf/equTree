@@ -16,7 +16,8 @@ export { getSubtreeIds };
 // {
 //   trees: [{ id, name, rootId }],
 //   nodes: { [id]: { id, treeId, parent, children: [ids], links: [{ id, variable }],
-//                    variable, latex, x, y, w, h, editing } },
+//                    variable, latex, x, y, w, h, editing, list? } },
+// (`list` makes a card stand for many values x_1 … x_n, see lib/lists.js)
 //   plots: { [id]: { id, targetId, xId, series: [ids], extra: [ids],
 //                    overrides: { [id]: number }, view: { x0, x1, y0, y1 } | null,
 //                    x, y, w, h } },
@@ -272,7 +273,7 @@ export const docReducer = (doc, action) => {
                 ),
             };
         case "ADD_CHILD": {
-            const { parentId, id, variable, x, y } = action;
+            const { parentId, id, variable, x, y, list } = action;
             const parent = doc.nodes[parentId];
             if (!parent) return doc;
             return {
@@ -287,9 +288,19 @@ export const docReducer = (doc, action) => {
                         variable,
                         x,
                         y,
+                        ...(list ? { list } : {}),
                     }),
                 },
             };
+        }
+        // Turns a card into a list (see lib/lists.js), changes its settings,
+        // or (with list: null) makes it a single value again.
+        case "SET_LIST": {
+            if (!doc.nodes[action.id]) return doc;
+            return updateItem(doc, action.id, (n) => {
+                const { list, ...rest } = n;
+                return action.list ? { ...rest, list: { ...list, ...action.list } } : rest;
+            });
         }
         case "REMOVE_NODE": {
             const node = doc.nodes[action.id];
@@ -552,7 +563,12 @@ export const historyReducer = (state, action) => {
                 return { ...state, app };
             }
             const canvasId = action.canvasId || state.app.activeId;
-            const key = action.type === "SET_LATEX" ? `latex:${action.id}` : null;
+            const key =
+                action.type === "SET_LATEX"
+                    ? `latex:${action.id}`
+                    : action.type === "SET_LIST" && action.list
+                    ? `list:${action.id}`
+                    : null;
             const at = action.at || 0;
             const coalesce =
                 (state.group && state.group.pushed) ||

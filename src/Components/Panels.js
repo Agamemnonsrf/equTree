@@ -390,6 +390,13 @@ const CalculusGuide = () => (
                 <Keys>sum</Keys> or <Keys>prod</Keys>, <Keys>n=1</Keys> below, <Keys>↑</Keys> the
                 end. Sums can run to <Keys>infty</Keys>.
             </dd>
+            <dt>Sum over many values</dt>
+            <dd>
+                <Keys>sum</Keys>, <Keys>i=1</Keys>, <Keys>↑</Keys> <Keys>100</Keys>, <Keys>→</Keys>{" "}
+                <Keys>x_i</Keys>, then click <Keys>+ x</Keys>: x becomes one list card holding x₁ … x₁₀₀.
+                Give it a rule in i (like <Keys>i^2</Keys>) or paste the values. Any card can become a
+                list with its list button; read items as <Keys>x_3</Keys> or <Keys>x_{"{"}i+1{"}"}</Keys>.
+            </dd>
             <dt>Limit</dt>
             <dd>
                 <Keys>lim</Keys>, <Keys>_</Keys>, <Keys>x-&gt;0</Keys> (or <Keys>x-&gt;infty</Keys>),{" "}

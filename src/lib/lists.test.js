@@ -1,0 +1,99 @@
+import { evaluateAll, evaluateSubtree, setCalculusMode } from "./evaluate";
+import { listItem, makeList, parseListText } from "./lists";
+
+// { latex, list, children: { name: "latex" | { latex, list, children } } }
+const build = (spec) => {
+    const nodes = {};
+    const make = (variable, def, parent) => {
+        const id = variable || "root";
+        const latex = typeof def === "string" ? def : def.latex || "";
+        nodes[id] = { id, parent, variable, latex, children: [], ...(def.list ? { list: def.list } : {}) };
+        Object.entries((typeof def === "object" && def.children) || {}).forEach(([name, child]) => {
+            nodes[id].children.push(make(name, child, id));
+        });
+        return id;
+    };
+    make(null, spec, null);
+    return { trees: [{ id: "t", rootId: "root" }], nodes };
+};
+const resultsOf = (spec) => evaluateAll(build(spec));
+
+beforeAll(() => setCalculusMode(true));
+afterAll(() => setCalculusMode(false));
+
+const squares = { latex: "i^2", list: { index: "i", from: 1, to: 100, mode: "rule" } };
+
+describe("list cards", () => {
+    test("a rule list holds one value per index", () => {
+        const r = resultsOf({ latex: "x_3", children: { x: squares } });
+        expect(r.x.value.length).toBe(100);
+        expect(r.x.display).toBe("[1, 4, 9, …, 10000]");
+        expect(r.x.list).toEqual({ from: 1, count: 100 });
+        expect(r.root.value).toBe(9);
+        expect(r.root.ok).toBe(true);
+    });
+
+    test("Σ and ∏ run over a list's items", () => {
+        expect(resultsOf({ latex: "\\sum_{i=1}^{100}x_i", children: { x: squares } }).root.value).toBe(338350);
+        const values = { list: { index: "k", from: 1, mode: "values", text: "1, 2 3\n4" } };
+        expect(resultsOf({ latex: "\\prod_{k=1}^{4}y_k", children: { y: values } }).root.value).toBe(24);
+    });
+
+    test("any letter can be the Σ's index, and x_{i+1} reads the next item", () => {
+        const r = resultsOf({ latex: "\\sum_{n=1}^{99}\\left(x_{n+1}-x_n\\right)", children: { x: squares } });
+        expect(r.root.value).toBe(9999);
+    });
+
+    test("a list can start at 0", () => {
+        const x = { latex: "2i", list: { index: "i", from: 0, to: 9, mode: "rule" } };
+        expect(resultsOf({ latex: "\\sum_{i=0}^{9}x_i", children: { x } }).root.value).toBe(90);
+    });
+
+    test("a rule can read another list item by item", () => {
+        const y = {
+            latex: "x_i+1",
+            list: { index: "i", from: 1, to: 100, mode: "rule" },
+            children: { x: squares },
+        };
+        const r = resultsOf({ latex: "y_{100}", children: { y } });
+        expect(r.root.value).toBe(10001);
+        expect(r.y.ok).toBe(true);
+    });
+
+    test("going past the end says where the list runs", () => {
+        const r = resultsOf({ latex: "\\sum_{i=1}^{101}x_i", children: { x: squares } });
+        expect(r.root.error).toMatch(/no item 101: it runs from 1 to 100/);
+    });
+
+    test("a missing x read as x_i remembers the Σ's range", () => {
+        const r = resultsOf({ latex: "\\sum_{i=1}^{100}x_i" });
+        expect(r.root.missing).toEqual(["x"]);
+        expect(r.root.listHints.x).toEqual({ index: "i", from: 1, to: 100 });
+    });
+
+    test("a card named x_3 still wins over item 3 of a list", () => {
+        const r = resultsOf({ latex: "x_3", children: { x_3: "7", x: squares } });
+        expect(r.root.value).toBe(7);
+    });
+
+    test("bad values are reported", () => {
+        const values = { list: { index: "i", from: 1, mode: "values", text: "1, two" } };
+        expect(resultsOf({ latex: "x_1", children: { x: values } }).x.error).toMatch(/two/);
+    });
+
+    test("evaluateSubtree computes lists too, for plots", () => {
+        const state = build({ latex: "\\sum_{i=1}^{n}x_i", children: { x: squares, n: "3" } });
+        expect(evaluateSubtree(state.nodes, "root").root).toBe(14);
+        expect(evaluateSubtree(state.nodes, "root", { n: 4 }).root).toBe(30);
+    });
+});
+
+describe("list helpers", () => {
+    test("parseListText splits on commas, spaces and new lines", () => {
+        expect(parseListText("1,2  3;4\n5\t6").values).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+    test("listItem counts from the list's start", () => {
+        expect(listItem(makeList([5, 6, 7], 0), 2)).toBe(7);
+        expect(() => listItem(5, 1, "x")).toThrow(/isn't a list/);
+    });
+});

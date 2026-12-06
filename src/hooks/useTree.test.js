@@ -18,6 +18,16 @@ describe("docReducer", () => {
     const addChild = (doc, parentId, id) =>
         docReducer(doc, { type: "ADD_CHILD", parentId, id, variable: id, x: 0, y: 0 });
 
+    test("turns a card into a list, changes it, and back", () => {
+        let doc = docReducer(base, { type: "SET_LIST", id: bigR, list: { index: "i", from: 1, to: 10, mode: "rule" } });
+        doc = docReducer(doc, { type: "SET_LIST", id: bigR, list: { to: 100 } });
+        expect(doc.nodes[bigR].list).toEqual({ index: "i", from: 1, to: 100, mode: "rule" });
+        doc = docReducer(doc, { type: "SET_LIST", id: bigR, list: null });
+        expect("list" in doc.nodes[bigR]).toBe(false);
+        const added = docReducer(base, { type: "ADD_CHILD", parentId: rootId, id: "x", variable: "x", x: 0, y: 0, list: { to: 5 } });
+        expect(added.nodes.x.list).toEqual({ to: 5 });
+    });
+
     test("adds and removes children (with their subtree)", () => {
         let doc = addChild(base, rootId, "k");
         doc = addChild(doc, "k", "g");

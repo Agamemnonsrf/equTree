@@ -40,6 +40,8 @@ const sameResult = (a, b) =>
     a.subtreeOk === b.subtreeOk &&
     (a.missing || []).join() === (b.missing || []).join() &&
     (a.strayLinks || []).join() === (b.strayLinks || []).join() &&
+    a.listSig === b.listSig &&
+    JSON.stringify(a.listHints || {}) === JSON.stringify(b.listHints || {}) &&
     (a.unusedInputs || []).map((i) => i.id).join() ===
         (b.unusedInputs || []).map((i) => i.id).join();
 
@@ -51,7 +53,7 @@ const mathKeyOf = (nodes) =>
             (n) =>
                 `${n.id}|${n.variable}|${n.latex}|${n.children.join(",")}|${(n.links || [])
                     .map((l) => `${l.id}:${l.variable}`)
-                    .join(",")}`
+                    .join(",")}|${n.list ? JSON.stringify(n.list) : ""}`
         )
         .join(";");
 
@@ -751,12 +753,13 @@ function App() {
             },
             confirmRemoveTree,
             renameTree: (treeId, name) => dispatch({ type: "RENAME_TREE", treeId, name }),
-            addChild: (parentId, variable) => {
+            // `list` makes the new card a list (see lib/lists.js)
+            addChild: (parentId, variable, list) => {
                 const { doc, sizes } = latest.current;
                 const id = uuid();
                 const { x, y } = childPosition(doc, sizes, parentId);
                 setAutoFocusId(id);
-                dispatch({ type: "ADD_CHILD", parentId, id, variable, x, y });
+                dispatch({ type: "ADD_CHILD", parentId, id, variable, x, y, list });
                 ensureVisible(x, y, DEFAULT_SIZE.w, DEFAULT_SIZE.h);
             },
             confirmDeleteNode,
@@ -781,6 +784,8 @@ function App() {
             renameNode: (id, variable) => dispatch({ type: "RENAME_NODE", id, variable }),
             detachNode,
             setLatex: (id, latex) => dispatch({ type: "SET_LATEX", id, latex }),
+            // list: settings to change, or null to make the card a single value
+            setList: (id, list) => dispatch({ type: "SET_LIST", id, list }),
             moveItem: (id, x, y) => dispatch({ type: "MOVE", id, x, y }),
             moveItems: (positions) => dispatch({ type: "SET_POSITIONS", positions }),
             branchIds,

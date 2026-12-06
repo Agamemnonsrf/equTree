@@ -3411,3 +3411,157 @@ button,
     width: min(310px, calc(100vw - 40px));
     transform-origin: left top;
 }
+
+/* ---------- List cards (x_1 … x_n in one card) ---------- */
+
+.icon-btn.icon-btn-on {
+    color: var(--accent);
+    background-color: var(--accent-soft);
+}
+
+.list-sub {
+    font-size: 0.72em;
+    margin-left: 1px;
+}
+
+.list-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 10px;
+    font-size: 14px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.list-settings-locked {
+    font-family: "Times New Roman", serif;
+    font-style: italic;
+    font-size: 15px;
+}
+
+.list-range {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.list-field {
+    font: inherit;
+    color: var(--text);
+    text-align: center;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 4px;
+    background-color: var(--field-bg);
+    outline: none;
+}
+
+.list-field:focus {
+    background-color: var(--field-focus-bg);
+    box-shadow: 0 0 0 2px var(--accent-soft), 0 0 3px var(--field-shadow);
+}
+
+.list-field-bad {
+    box-shadow: 0 0 0 2px var(--danger-line);
+}
+
+.list-count {
+    min-width: 2em;
+    text-align: center;
+    color: var(--text);
+}
+
+.list-mode {
+    display: inline-flex;
+    border-radius: 14px;
+    background-color: var(--field-bg);
+    padding: 2px;
+}
+
+.list-mode button {
+    font: inherit;
+    font-size: 13px;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    padding: 2px 10px;
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.list-mode button.active {
+    background-color: var(--surface);
+    color: var(--text);
+    box-shadow: 0 0 2px var(--field-shadow);
+}
+
+.list-values {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 220px;
+    font-family: inherit;
+    font-size: 15px;
+    color: var(--text);
+    border: none;
+    border-radius: 8px;
+    padding: 6px 8px;
+    background-color: var(--field-bg);
+    resize: vertical;
+    outline: none;
+}
+
+.list-values:focus {
+    background-color: var(--field-focus-bg);
+    box-shadow: 0 0 3px var(--field-shadow);
+}
+
+.list-toggle {
+    font: inherit;
+    font-size: 13px;
+    margin-left: 8px;
+    border: none;
+    border-radius: 12px;
+    padding: 2px 8px;
+    vertical-align: middle;
+    color: var(--text-muted);
+    background-color: var(--field-bg);
+    cursor: pointer;
+}
+
+.list-toggle:hover {
+    color: var(--text);
+}
+
+.list-items {
+    max-height: 180px;
+    overflow-y: auto;
+    margin: 6px 0 2px;
+    border-radius: 8px;
+    background-color: var(--field-bg);
+    font-size: 14px;
+    cursor: auto;
+}
+
+.list-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 2px 10px;
+}
+
+.list-item:nth-child(even) {
+    background-color: rgba(127, 127, 127, 0.08);
+}
+
+.list-item-name {
+    font-family: "Times New Roman", serif;
+    font-style: italic;
+}
+
+.list-item-more {
+    justify-content: center;
+    color: var(--text-muted);
+}

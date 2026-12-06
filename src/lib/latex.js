@@ -444,8 +444,11 @@ export const latexToMath = (latex, options = {}) => {
         }
         if (c === "_") {
             i++;
-            const sub = parseArg().replace(/[^a-zA-Z0-9]/g, "");
-            return `_${sub}`;
+            const raw = parseArg();
+            const sub = raw.replace(/\s+/g, "");
+            // x_1, x_i, v_{max} are names; x_{i+1} reads item i+1 of a list x
+            if (/^[a-zA-Z0-9]*$/.test(sub)) return `_${sub}`;
+            return `[(${raw})]`;
         }
         i++;
         if (/\s/.test(c)) return "";

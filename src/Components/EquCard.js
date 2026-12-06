@@ -5,6 +5,8 @@ import { MIN_CARD_SIZE } from "../lib/layout";
 import { variableAt, variablesIn } from "../lib/mathHover";
 import { Icon } from "./Icons";
 import { InlineRename } from "./InlineRename";
+import { DEFAULT_LIST } from "../lib/lists";
+import { ListItems, ListName, ListSettings, ListValuesField, listFromHint } from "./ListControls";
 import { ResizeHandle } from "./ResizeHandle";
 import { VarPopup, nameError } from "./VarPopup";
 
@@ -67,6 +69,9 @@ const EquCardView = ({
     const [isNamingVar, setIsNamingVar] = React.useState(false);
     const [renaming, setRenaming] = React.useState(false);
     const [dragging, setDragging] = React.useState(false);
+    const [showItems, setShowItems] = React.useState(false);
+    const isList = Boolean(node.list);
+    const valuesList = isList && node.list.mode === "values";
     const toggleOnModClick = useModClickSelect(node.id, actions);
 
     // the card's width as last laid out, which is where a resize starts from
@@ -118,7 +123,7 @@ const EquCardView = ({
             el.removeEventListener("transitionend", onEnd);
             clearTimeout(fallback);
         };
-    }, [result.display, result.error, node.latex]);
+    }, [result.display, result.error, node.latex, isList, valuesList, showItems]);
 
     // Keep touches on a card from panning the canvas; mouse presses are
     // stopped through onMouseDown below.
@@ -290,6 +295,21 @@ const EquCardView = ({
     }, [locked, node.latex, inputNamesKey]);
 
     const renderResult = () => {
+        if (result.display !== undefined && result.list) {
+            return (
+                <>
+                    <span className="result-value">= {result.display}</span>
+                    <button
+                        className="list-toggle no-drag"
+                        aria-expanded={showItems}
+                        onClick={() => setShowItems((open) => !open)}
+                    >
+                        {result.list.count.toLocaleString("en")} {result.list.count === 1 ? "item" : "items"}
+                        {showItems ? " ▴" : " ▾"}
+                    </button>
+                </>
+            );
+        }
         if (result.display !== undefined) {
             return <span className="result-value">= {result.display}</span>;
         }
@@ -350,7 +370,9 @@ const EquCardView = ({
                         />
                     ) : (
                         <>
-                            <span className="tab-label">{label}</span>
+                            <span className="tab-label">
+                                {isList ? <ListName label={label} list={node.list} /> : label}
+                            </span>
                             <button
                                 className="tab-rename-btn"
                                 onClick={() => setRenaming(true)}
@@ -379,54 +401,80 @@ const EquCardView = ({
                 </div>
 
                 <div className="equ-card-body">
-                    <div className="equ-field-container" onMouseDown={focusField}>
-                        <div
-                            ref={equationRef}
-                            className={`equ-field ${locked ? "locked" : ""}`}
-                            onMouseMove={locked ? hoverVariable : undefined}
-                            onMouseLeave={locked ? clearVariableHover : undefined}
-                        >
-                            {locked ? (
-                                <StaticMathField className="equ-math">{node.latex}</StaticMathField>
-                            ) : (
-                                <EditableMathField
-                                    // MathQuill reads its config once, so a new mode needs a new field
-                                    key={calculus ? "calculus" : "plain"}
-                                    latex={node.latex}
-                                    className="equ-math"
-                                    config={mathConfig}
-                                    mathquillDidMount={(field) => {
-                                        fieldRef.current = field;
-                                        if (autoFocus) field.focus();
-                                    }}
-                                />
-                            )}
+                    {isList && (
+                        <ListSettings
+                            node={node}
+                            locked={locked}
+                            count={result.list && result.list.count}
+                            actions={actions}
+                        />
+                    )}
+                    {valuesList ? (
+                        <ListValuesField node={node} locked={locked} actions={actions} />
+                    ) : (
+                        <div className="equ-field-container" onMouseDown={focusField}>
+                            <div
+                                ref={equationRef}
+                                className={`equ-field ${locked ? "locked" : ""}`}
+                                onMouseMove={locked ? hoverVariable : undefined}
+                                onMouseLeave={locked ? clearVariableHover : undefined}
+                            >
+                                {locked ? (
+                                    <StaticMathField className="equ-math">{node.latex}</StaticMathField>
+                                ) : (
+                                    <EditableMathField
+                                        // MathQuill reads its config once, so a new mode needs a new field
+                                        key={calculus ? "calculus" : "plain"}
+                                        latex={node.latex}
+                                        className="equ-math"
+                                        config={mathConfig}
+                                        mathquillDidMount={(field) => {
+                                            fieldRef.current = field;
+                                            if (autoFocus) field.focus();
+                                        }}
+                                    />
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     <div className="result">{renderResult()}</div>
+                    {showItems && result.list && Array.isArray(result.value) && (
+                        <ListItems name={label} value={result.value} />
+                    )}
 
                     {!locked && result.missing && result.missing.length > 0 && (
                         <div className="missing no-drag">
                             <span>Needs</span>
-                            {result.missing.map((name) => (
-                                <span key={name} className="chip-split">
-                                    <button
-                                        className="chip"
-                                        aria-label={`Add a card for ${name}`}
-                                        onClick={() => actions.addChild(node.id, name)}
-                                    >
-                                        + {name}
-                                    </button>
-                                    <button
-                                        className="chip chip-remove"
-                                        aria-label={`Remove ${name} from the equation`}
-                                        onClick={() => actions.removeFromEquation(node.id, name)}
-                                    >
-                                        ×
-                                    </button>
-                                </span>
-                            ))}
+                            {result.missing.map((name) => {
+                                const hint = result.listHints && result.listHints[name];
+                                const list = hint && listFromHint(hint);
+                                return (
+                                    <span key={name} className="chip-split">
+                                        <button
+                                            className="chip"
+                                            aria-label={
+                                                list
+                                                    ? `Add ${name} as a list: ${name}_${list.from} to ${name}_${list.to}`
+                                                    : `Add a card for ${name}`
+                                            }
+                                            title={list ? `One card holding ${name}_${list.from} … ${name}_${list.to}` : undefined}
+                                            onClick={() => actions.addChild(node.id, name, list || undefined)}
+                                        >
+                                            + {name}
+                                            {list && <sub>{list.index}</sub>}
+                                            {list && ` (${list.to - list.from + 1})`}
+                                        </button>
+                                        <button
+                                            className="chip chip-remove"
+                                            aria-label={`Remove ${name} from the equation`}
+                                            onClick={() => actions.removeFromEquation(node.id, name)}
+                                        >
+                                            ×
+                                        </button>
+                                    </span>
+                                );
+                            })}
                         </div>
                     )}
 
@@ -461,6 +509,20 @@ const EquCardView = ({
                     >
                         <Icon name="chart" />
                     </button>
+                    {!locked && !isRoot && (
+                        <button
+                            className={`icon-btn ${isList ? "icon-btn-on" : ""}`}
+                            onClick={() => actions.setList(node.id, isList ? null : DEFAULT_LIST)}
+                            aria-pressed={isList}
+                            aria-label={
+                                isList
+                                    ? "Make this a single value again"
+                                    : `Make this a list: ${node.variable}_1 … ${node.variable}_n in one card`
+                            }
+                        >
+                            <Icon name="list" />
+                        </button>
+                    )}
                     {!locked && !isRoot && (
                         <button
                             className="icon-btn"

@@ -2,6 +2,7 @@ import { create, all } from "mathjs";
 import { latexToMath } from "./latex";
 import { inputsOf } from "./tree";
 import { derivative, integrate, limit, product, sum } from "./calculus";
+import { formatList, isList, listFrom, listItem, makeList, normalizeList, parseListText, rangeError } from "./lists";
 
 const math = create(all);
 
@@ -222,12 +223,128 @@ const calcProduct = calcSeries(product);
 [calcDerivative, calcIntegral, calcSum, calcProduct, calcLimit].forEach((fn) => {
     fn.rawArgs = true;
 });
-math.import({ calcDerivative, calcIntegral, calcSum, calcProduct, calcLimit });
+math.import({ calcDerivative, calcIntegral, calcSum, calcProduct, calcLimit, listItem });
+
+// ---------- Lists ----------
+//
+// x_i reads item i of a list card x (see lists.js) when i is the variable of
+// an enclosing Σ, ∏ (or other calculus), or the index of the list card whose
+// rule this is. x_{i+1} (parsed as x[i+1]) always reads an item. Both become
+// listItem(x, i, "x"). Numeric subscripts like x_3 are left as they are:
+// they read a card named x_3 if there is one, or else item 3 of a list x.
+//
+// While at it, notes how each list the equation reads is indexed (`hints`),
+// so a card made for a missing x can be a list over the Σ's range.
+const SUBSCRIPTED = /^([a-zA-Z][a-zA-Z0-9]*)_([a-zA-Z][a-zA-Z0-9]*)$/;
+const NUMBERED = /^([a-zA-Z][a-zA-Z0-9]*)_([0-9]+)$/;
+
+const wholeConstant = (node) => {
+    if (!node || node.filter((n) => n.isSymbolNode).length > 0) return undefined;
+    try {
+        const value = node.evaluate();
+        return Number.isInteger(value) ? value : undefined;
+    } catch (err) {
+        return undefined;
+    }
+};
+
+const indexLists = (root, ownIndex) => {
+    const hints = {};
+    const hint = (base, index, range) => {
+        if (!hints[base]) hints[base] = { index, ...(range || {}) };
+    };
+    const item = (base, index) =>
+        new math.FunctionNode(new math.SymbolNode("listItem"), [
+            new math.SymbolNode(base),
+            index,
+            new math.ConstantNode(base),
+        ]);
+    const walk = (node, locals) => {
+        if (node.isFunctionNode && node.fn.isSymbolNode && CALCULUS_FUNCTIONS.has(node.fn.name)) {
+            const [body, variable, ...rest] = node.args;
+            const series = node.fn.name === "calcSum" || node.fn.name === "calcProduct";
+            const range = series ? { from: wholeConstant(rest[0]), to: wholeConstant(rest[1]) } : null;
+            const inner = new Map(locals).set(variable.name, range);
+            return new math.FunctionNode(node.fn, [
+                walk(body, inner),
+                variable,
+                ...rest.map((arg) => walk(arg, locals)),
+            ]);
+        }
+        if (node.isSymbolNode) {
+            const match = SUBSCRIPTED.exec(node.name);
+            if (match && locals.has(match[2])) {
+                hint(match[1], match[2], locals.get(match[2]));
+                return item(match[1], new math.SymbolNode(match[2]));
+            }
+            return node;
+        }
+        if (node.isAccessorNode && node.object.isSymbolNode && node.index.dimensions.length === 1) {
+            hint(node.object.name, null, null);
+            return item(node.object.name, walk(node.index.dimensions[0], locals));
+        }
+        return node.map((child, path) => (node.isFunctionNode && path === "fn" ? child : walk(child, locals)));
+    };
+    const locals = new Map(ownIndex ? [[ownIndex, null]] : []);
+    return { node: walk(root, locals), hints };
+};
+
+// The card an equation's variable `name` comes from: { id } for a card of
+// that name, or { id, item } for x_3 read from a list x.
+const lookup = (byName, name) => {
+    if (byName.has(name)) return { id: byName.get(name) };
+    const match = NUMBERED.exec(name);
+    if (match && byName.has(match[1])) {
+        return { id: byName.get(match[1]), base: match[1], item: Number(match[2]) };
+    }
+    return null;
+};
+const inputValue = (found, value) =>
+    found.item === undefined ? value : listItem(value, found.item, found.base);
+
+// What a card's equation is parsed as: a rule list's index is a local.
+const listOf = (node) => (node.list ? normalizeList(node.list) : null);
+const parseCard = (node) => {
+    const list = listOf(node);
+    return parseEquation(node.latex, list && list.mode !== "values" ? list.index : null);
+};
+
+// A rule list's items, its equation evaluated for each index in turn.
+const computeList = (node, parsed, scope) => {
+    const list = listOf(node);
+    const problem = rangeError(list);
+    if (problem) throw new Error(problem);
+    const items = [];
+    for (let k = list.from; k <= list.to; k++) {
+        scope[list.index] = k;
+        const value = parsed.compiled.evaluate(scope);
+        if (!isUsableValue(value) || isList(value)) {
+            throw new Error(`${node.variable || "Item"}_${k} isn't a number`);
+        }
+        items.push(value);
+    }
+    return makeList(items, list.from);
+};
+const valuesList = (node) => {
+    const list = listOf(node);
+    const { values, error } = parseListText(list.text);
+    if (error) return { error };
+    if (values.length === 0) return { empty: true };
+    return { value: makeList(values, list.from) };
+};
+const computeCard = (node, parsed, scope) =>
+    listOf(node) ? computeList(node, parsed, scope) : parsed.compiled.evaluate(scope);
+
+const displayOf = (value) => (isList(value) ? formatList(value, formatValue) : formatValue(value));
+const listInfo = (value) =>
+    isList(value)
+        ? { list: { from: listFrom(value), count: value.length }, listSig: value.map(formatValue).join(",") }
+        : {};
 
 // The variables an equation needs (`symbols`) and those its calculus varies
 // directly (`bound`): x in ∫ x² dx is bound there, so it isn't a missing
 // input, though a card x would be used. t in -N dΦ/dt reads no card t.
-const collectSymbols = (root) => {
+const collectSymbols = (root, ownIndex = null) => {
     const symbols = [];
     const bound = [];
     const add = (list, name) => !list.includes(name) && list.push(name);
@@ -246,21 +363,22 @@ const collectSymbols = (root) => {
             if (!(node.isFunctionNode && path === "fn")) walk(child, locals);
         });
     };
-    walk(root, new Set());
+    walk(root, new Set(ownIndex ? [ownIndex] : []));
     return { symbols, bound };
 };
 
-export const parseEquation = (latex) => {
-    const key = `${calculusMode ? "∂" : ""}${latex || ""}`;
+export const parseEquation = (latex, ownIndex = null) => {
+    const key = `${calculusMode ? "∂" : ""}${ownIndex ? `[${ownIndex}]` : ""}${latex || ""}`;
     if (parseCache.has(key)) return parseCache.get(key);
 
     let parsed;
     if (!latex || latex.trim() === "") {
-        parsed = { empty: true, symbols: [], bound: [] };
+        parsed = { empty: true, symbols: [], bound: [], listHints: {} };
     } else {
         try {
             const expression = latexToMath(latex, { calculus: calculusMode });
-            const node = toImplicitMultiplication(math.parse(expression));
+            const indexed = indexLists(toImplicitMultiplication(math.parse(expression)), ownIndex);
+            const node = indexed.node;
             if (
                 node.filter(
                     (n) => n.isAssignmentNode || n.isFunctionAssignmentNode
@@ -270,15 +388,16 @@ export const parseEquation = (latex) => {
                     "Leave out the '=': the card's name is the variable"
                 );
             }
-            const { symbols, bound } = collectSymbols(node);
+            const { symbols, bound } = collectSymbols(node, ownIndex);
             parsed = {
                 expression,
                 symbols,
                 bound,
+                listHints: indexed.hints,
                 compiled: cleanRounding(node).compile(),
             };
         } catch (err) {
-            parsed = { error: cleanError(err.message), symbols: [], bound: [] };
+            parsed = { error: cleanError(err.message), symbols: [], bound: [], listHints: {} };
         }
     }
 
@@ -344,10 +463,17 @@ export const evaluateAll = (state) => {
         const node = nodes[id];
         const inputs = inputsOf(nodes, node);
         const byName = inputsByName(inputs);
-        const parsed = parseEquation(node.latex);
-        // a variable is used if the equation reads it, or calculus varies it
+        const list = listOf(node);
+        const valuesMode = list && list.mode === "values";
+        const parsed = valuesMode ? { symbols: [], bound: [], listHints: {} } : parseCard(node);
+        // a variable is used if the equation reads it (x_3 reads a list x),
+        // or calculus varies it
         const used = new Set([...parsed.symbols, ...(parsed.bound || [])]);
-        const readable = !parsed.empty && !parsed.error;
+        parsed.symbols.forEach((name) => {
+            const found = !byName.has(name) && lookup(byName, name);
+            if (found) used.add(found.base);
+        });
+        const readable = valuesMode || (!parsed.empty && !parsed.error);
         const strayLinks = [];
 
         inputs.forEach((input) => {
@@ -367,6 +493,12 @@ export const evaluateAll = (state) => {
             return result;
         };
 
+        if (valuesMode) {
+            const values = valuesList(node);
+            if (values.empty) return finish({ kind: "empty", error: "Type or paste the values" });
+            if (values.error) return finish({ kind: "parse", error: values.error });
+            return finish({ value: values.value, display: displayOf(values.value), ...listInfo(values.value) });
+        }
         if (parsed.empty) {
             return finish({ kind: "empty", error: "Type an equation" });
         }
@@ -375,34 +507,47 @@ export const evaluateAll = (state) => {
         }
 
         const missing = parsed.symbols.filter(
-            (name) => !byName.has(name) && !CONSTANTS.has(name)
+            (name) => !lookup(byName, name) && !CONSTANTS.has(name)
         );
         if (missing.length > 0) {
+            // a missing x read as x_i in Σ_{i=1}^{100} can be made a list of 100
+            const listHints = {};
+            missing.forEach((name) => {
+                const hint = parsed.listHints[name];
+                if (!hint) return;
+                const own = list && hint.index === list.index && hint.from === undefined;
+                listHints[name] = own ? { ...hint, from: list.from, to: list.to } : hint;
+            });
             return finish({
                 kind: "missing",
                 missing,
+                listHints,
                 error: `Needs ${missing.join(", ")}`,
             });
         }
 
         const scope = {};
         for (const name of parsed.symbols) {
-            const inputId = byName.get(name);
-            if (!inputId) continue;
-            const inputResult = evaluateNode(inputId);
+            const found = lookup(byName, name);
+            if (!found) continue;
+            const inputResult = evaluateNode(found.id);
             if (inputResult.error !== undefined) {
-                return finish({ kind: "child", error: `Waiting on ${name}` });
+                return finish({ kind: "child", error: `Waiting on ${found.base || name}` });
             }
-            scope[name] = inputResult.value;
+            try {
+                scope[name] = inputValue(found, inputResult.value);
+            } catch (err) {
+                return finish({ kind: "eval", error: err.message });
+            }
         }
 
         withCalculus(scope, nodes, id, {});
         try {
-            const value = parsed.compiled.evaluate(scope);
+            const value = computeCard(node, parsed, scope);
             if (!isUsableValue(value)) {
                 return finish({ kind: "eval", error: "Not a number" });
             }
-            return finish({ value, display: formatValue(value) });
+            return finish({ value, display: displayOf(value), ...listInfo(value) });
         } catch (err) {
             return finish({ kind: "eval", error: err.message });
         }
@@ -460,25 +605,31 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
         values[id] = undefined;
 
         const node = nodes[id];
-        const parsed = parseEquation(node.latex);
+        const list = listOf(node);
+        if (list && list.mode === "values") return (values[id] = valuesList(node).value);
+        const parsed = parseCard(node);
         if (parsed.empty || parsed.error) return undefined;
 
         const byName = inputsByName(inputsOf(nodes, node));
         const scope = {};
         for (const name of parsed.symbols) {
-            const inputId = byName.get(name);
-            if (!inputId) {
+            const found = lookup(byName, name);
+            if (!found) {
                 if (CONSTANTS.has(name)) continue;
                 return undefined;
             }
-            const value = visit(inputId);
+            const value = visit(found.id);
             if (value === undefined) return undefined;
-            scope[name] = value;
+            try {
+                scope[name] = inputValue(found, value);
+            } catch (err) {
+                return undefined;
+            }
         }
 
         withCalculus(scope, nodes, id, overrides);
         try {
-            const value = parsed.compiled.evaluate(scope);
+            const value = computeCard(node, parsed, scope);
             if (isUsableValue(value)) values[id] = value;
         } catch (err) {}
         return values[id];
