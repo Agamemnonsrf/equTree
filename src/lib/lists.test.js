@@ -7,7 +7,7 @@ const build = (spec) => {
     const make = (variable, def, parent) => {
         const id = variable || "root";
         const latex = typeof def === "string" ? def : def.latex || "";
-        nodes[id] = { id, parent, variable, latex, children: [], ...(def.list ? { list: def.list } : {}) };
+        nodes[id] = { id, parent, variable, latex, children: [], ...(def.list ? { list: def.list } : {}), ...(def.formerIndex ? { formerIndex: def.formerIndex } : {}) };
         Object.entries((typeof def === "object" && def.children) || {}).forEach(([name, child]) => {
             nodes[id].children.push(make(name, child, id));
         });
@@ -119,6 +119,13 @@ describe("list cards", () => {
         expect(resultsOf({ latex: "\\sum_{n=1}^{3}\\sqrt{-n}" }).root.error).toBe(
             "For n = 1 it comes to i, which isn't a real number"
         );
+    });
+
+    test("a former list's letter is needed instead of being √-1", () => {
+        const r = resultsOf({ latex: "a", children: { a: { latex: "i^2+10", formerIndex: "i" } } });
+        expect(r.a.missing).toEqual(["i"]);
+        const fed = resultsOf({ latex: "a", children: { a: { latex: "i^2+10", formerIndex: "i", children: { i: "3" } } } });
+        expect(fed.a.value).toBe(19);
     });
 
     test("going past the end says where the list runs", () => {

@@ -53,7 +53,7 @@ const mathKeyOf = (nodes) =>
             (n) =>
                 `${n.id}|${n.variable}|${n.latex}|${n.children.join(",")}|${(n.links || [])
                     .map((l) => `${l.id}:${l.variable}`)
-                    .join(",")}|${n.list ? JSON.stringify(n.list) : ""}`
+                    .join(",")}|${n.list ? JSON.stringify(n.list) : ""}|${n.formerIndex || ""}`
         )
         .join(";");
 

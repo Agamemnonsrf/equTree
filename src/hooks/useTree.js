@@ -34,6 +34,10 @@ const LEGACY_KEY = "equtree:v1";
 
 export const VARIABLE_NAME = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 
+// Whether `name` appears as a variable in `latex` (not inside \pi or \sin).
+export const usesLetter = (latex, name) =>
+    new RegExp(`(?<![a-zA-Z\\\\])${name}(?![a-zA-Z])`).test(latex || "");
+
 const makeNode = (fields) => ({
     children: [],
     links: [],
@@ -298,8 +302,12 @@ export const docReducer = (doc, action) => {
         case "SET_LIST": {
             if (!doc.nodes[action.id]) return doc;
             return updateItem(doc, action.id, (n) => {
-                const { list, ...rest } = n;
-                return action.list ? { ...rest, list: { ...list, ...action.list } } : rest;
+                const { list, formerIndex, ...rest } = n;
+                if (action.list) return { ...rest, list: { ...list, ...action.list } };
+                // the rule's letter (i) would quietly turn into √-1 or the
+                // like: it stays a variable the card needs until it's gone
+                const index = (list && list.index) || "i";
+                return usesLetter(n.latex, index) ? { ...rest, formerIndex: index } : rest;
             });
         }
         case "REMOVE_NODE": {
@@ -368,7 +376,12 @@ export const docReducer = (doc, action) => {
         case "SET_LATEX": {
             const node = doc.nodes[action.id];
             if (!node || node.latex === action.latex) return doc;
-            return updateItem(doc, action.id, (n) => ({ ...n, latex: action.latex }));
+            return updateItem(doc, action.id, (n) => {
+                const { formerIndex, ...rest } = n;
+                return formerIndex && usesLetter(action.latex, formerIndex)
+                    ? { ...n, latex: action.latex }
+                    : { ...rest, latex: action.latex };
+            });
         }
         case "MOVE":
             return updateItem(doc, action.id, (item) => ({

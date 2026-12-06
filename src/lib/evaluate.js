@@ -671,7 +671,7 @@ export const evaluateAll = (state) => {
         }
 
         const missing = parsed.symbols.filter(
-            (name) => !lookup(byName, name) && !CONSTANTS.has(name)
+            (name) => !lookup(byName, name) && (!CONSTANTS.has(name) || name === node.formerIndex)
         );
         if (missing.length > 0) {
             // a missing x read as x_i can be made a list card
@@ -776,7 +776,7 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
         for (const name of parsed.symbols) {
             const found = lookup(byName, name);
             if (!found) {
-                if (CONSTANTS.has(name)) continue;
+                if (CONSTANTS.has(name) && name !== node.formerIndex) continue;
                 return undefined;
             }
             const value = visit(found.id);

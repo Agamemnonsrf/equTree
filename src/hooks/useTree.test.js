@@ -28,6 +28,17 @@ describe("docReducer", () => {
         expect(added.nodes.x.list).toEqual({ to: 5 });
     });
 
+    test("a list's letter left in the equation stays needed after the list is turned off", () => {
+        let doc = docReducer(base, { type: "SET_LATEX", id: bigR, latex: "i^2+10" });
+        doc = docReducer(doc, { type: "SET_LIST", id: bigR, list: { index: "i", mode: "rule" } });
+        doc = docReducer(doc, { type: "SET_LIST", id: bigR, list: null });
+        expect(doc.nodes[bigR].formerIndex).toBe("i");
+        doc = docReducer(doc, { type: "SET_LATEX", id: bigR, latex: "i^2+1" });
+        expect(doc.nodes[bigR].formerIndex).toBe("i");
+        doc = docReducer(doc, { type: "SET_LATEX", id: bigR, latex: "\\pi+1" });
+        expect(doc.nodes[bigR].formerIndex).toBeUndefined();
+    });
+
     test("adds and removes children (with their subtree)", () => {
         let doc = addChild(base, rootId, "k");
         doc = addChild(doc, "k", "g");
