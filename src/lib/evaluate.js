@@ -189,6 +189,31 @@ const realOf = (value, what) => {
     if (number === null) throw new Error(`${what} isn't a real number`);
     return number;
 };
+// A term of Σ, ∏ or ∫ that isn't a real number, explained by the part of it
+// that isn't: "y_2 = 2 - i isn't a real number" rather than "Term 2 ...".
+const realTerm = (value, body, bound, variable, k) => {
+    const number = toReal(value);
+    if (number !== null) return number;
+    const valueOf = (name) => (bound && typeof bound.get === "function" ? bound.get(name) : bound && bound[name]);
+    const complex = (v) => v !== undefined && !isList(v) && toReal(v) === null;
+    for (const node of body.filter((n) => n.isFunctionNode && n.fn.isSymbolNode && n.fn.name === "listItem")) {
+        let item;
+        let index;
+        try {
+            item = run(node, bound);
+            index = run(node.args[1], bound);
+        } catch (err) {
+            continue;
+        }
+        if (complex(item)) throw new Error(`${node.args[0].name}_${formatValue(index)} = ${formatValue(item)} isn't a real number`);
+    }
+    for (const name of bareSymbols(body)) {
+        if (name === variable) continue;
+        const v = valueOf(name);
+        if (complex(v)) throw new Error(`${name} = ${formatValue(v)} isn't a real number`);
+    }
+    throw new Error(`For ${variable} = ${formatValue(k)} it comes to ${formatValue(value)}, which isn't a real number`);
+};
 const limitOf = (value) => (value === Infinity || value === -Infinity ? value : realOf(value, "A limit"));
 
 // The calculus functions get their arguments unevaluated (rawArgs), so the
@@ -202,7 +227,10 @@ const calcDerivative = ([body, variable, order], _, scope) => {
 };
 const calcIntegral = ([body, variable, from, to], _, scope) => {
     const bind = contextOf(scope).bind(variable.name, body);
-    const f = (x) => realOf(run(body, bind(x)), "What's integrated");
+    const f = (x) => {
+        const bound = bind(x);
+        return realTerm(run(body, bound), body, bound, variable.name, x);
+    };
     return integrate(f, limitOf(run(from, scope)), limitOf(run(to, scope)));
 };
 // A whole list where one number is wanted (Σ x instead of Σ x_n) gets an
@@ -217,7 +245,10 @@ const notAList = (value, body, scope, variable) => {
 };
 const calcSeries = (combine) => ([body, variable, from, to], _, scope) => {
     const bind = contextOf(scope).bind(variable.name, body);
-    const f = (n) => realOf(notAList(run(body, bind(n)), body, scope, variable.name), `Term ${n}`);
+    const f = (n) => {
+        const bound = bind(n);
+        return realTerm(notAList(run(body, bound), body, scope, variable.name), body, bound, variable.name, n);
+    };
     return combine(f, limitOf(run(from, scope)), limitOf(run(to, scope)));
 };
 const calcLimit = ([body, variable, to], _, scope) => {

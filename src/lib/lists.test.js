@@ -110,6 +110,17 @@ describe("list cards", () => {
         expect(plain.root.error).toMatch(/^a is a list: write a_1/);
     });
 
+    test("a term that isn't real names the item that isn't", () => {
+        const y = { latex: "z-a", list: { index: "z", from: 0, end: 10, mode: "rule" }, children: { a: "i" } };
+        expect(resultsOf({ latex: "\\sum_{n=2}^{3}y_n", children: { y } }).root.error).toBe("y_2 = 2 - i isn't a real number");
+        expect(resultsOf({ latex: "\\sum_{n=1}^{3}\\left(n+a\\right)", children: { a: "i" } }).root.error).toBe(
+            "a = i isn't a real number"
+        );
+        expect(resultsOf({ latex: "\\sum_{n=1}^{3}\\sqrt{-n}" }).root.error).toBe(
+            "For n = 1 it comes to i, which isn't a real number"
+        );
+    });
+
     test("going past the end says where the list runs", () => {
         const x = { list: { index: "i", from: 1, mode: "values", text: "1 2 3" } };
         const r = resultsOf({ latex: "\\sum_{i=1}^{4}x_i", children: { x } });
