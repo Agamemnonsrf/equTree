@@ -393,8 +393,9 @@ const CalculusGuide = () => (
             <dt>Sum over many values</dt>
             <dd>
                 <Keys>sum</Keys>, <Keys>i=1</Keys>, <Keys>↑</Keys> <Keys>100</Keys>, <Keys>→</Keys>{" "}
-                <Keys>x_i</Keys>, then click <Keys>+ x</Keys>: x becomes one list card holding x₁ … x₁₀₀.
-                Give it a rule in i (like <Keys>i^2</Keys>) or paste the values. Any card can become a
+                <Keys>x_i</Keys>, then click <Keys>+ x</Keys>: one list card stands for every xᵢ.
+                Give it a rule in i (like <Keys>i^2</Keys>), worked out for each item the sum reads, or
+                paste the values. Any card can become a
                 list with its list button; read items as <Keys>x_3</Keys> or <Keys>x_{"{"}i+1{"}"}</Keys>.
             </dd>
             <dt>Limit</dt>

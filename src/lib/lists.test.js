@@ -21,15 +21,14 @@ const resultsOf = (spec) => evaluateAll(build(spec));
 beforeAll(() => setCalculusMode(true));
 afterAll(() => setCalculusMode(false));
 
-const squares = { latex: "i^2", list: { index: "i", from: 1, to: 100, mode: "rule" } };
+const squares = { latex: "i^2", list: { index: "i", mode: "rule" } };
 
 describe("list cards", () => {
-    test("a rule list holds one value per index", () => {
-        const r = resultsOf({ latex: "x_3", children: { x: squares } });
-        expect(r.x.value.length).toBe(100);
-        expect(r.x.display).toBe("[1, 4, 9, …, 10000]");
-        expect(r.x.list).toEqual({ from: 1, count: 100 });
-        expect(r.root.value).toBe(9);
+    test("a rule list works out whichever item is read", () => {
+        const r = resultsOf({ latex: "x_3+x_{1000}", children: { x: squares } });
+        expect(r.x.display).toBe("[1, 4, 9, …]");
+        expect(r.x.list).toEqual({ rule: true });
+        expect(r.root.value).toBe(1000009);
         expect(r.root.ok).toBe(true);
     });
 
@@ -44,15 +43,34 @@ describe("list cards", () => {
         expect(r.root.value).toBe(9999);
     });
 
-    test("a list can start at 0", () => {
-        const x = { latex: "2i", list: { index: "i", from: 0, to: 9, mode: "rule" } };
-        expect(resultsOf({ latex: "\\sum_{i=0}^{9}x_i", children: { x } }).root.value).toBe(90);
+    test("a rule list has items 0 and below too", () => {
+        const x = { latex: "2i", list: { index: "i", mode: "rule" } };
+        expect(resultsOf({ latex: "\\sum_{i=-1}^{9}x_i", children: { x } }).root.value).toBe(88);
+    });
+
+    test("a values list can start at 0", () => {
+        const x = { list: { index: "i", from: 0, mode: "values", text: "5 6 7" } };
+        const r = resultsOf({ latex: "\\sum_{i=0}^{2}x_i", children: { x } });
+        expect(r.root.value).toBe(18);
+        expect(r.x.list).toEqual({ from: 0, count: 3 });
+    });
+
+    test("an item the rule can't work out is an error where it's read", () => {
+        const x = {
+            latex: "2y_i",
+            list: { index: "i", mode: "rule" },
+            children: { y: { list: { from: 1, mode: "values", text: "1 2" } } },
+        };
+        const r = resultsOf({ latex: "x_1+x_2", children: { x } });
+        expect(r.x.display).toBe("[2, 4, ?, …]");
+        expect(r.root.value).toBe(6);
+        expect(resultsOf({ latex: "x_3", children: { x } }).root.error).toMatch(/y has no item 3/);
     });
 
     test("a rule can read another list item by item", () => {
         const y = {
             latex: "x_i+1",
-            list: { index: "i", from: 1, to: 100, mode: "rule" },
+            list: { index: "i", mode: "rule" },
             children: { x: squares },
         };
         const r = resultsOf({ latex: "y_{100}", children: { y } });
@@ -66,14 +84,15 @@ describe("list cards", () => {
     });
 
     test("going past the end says where the list runs", () => {
-        const r = resultsOf({ latex: "\\sum_{i=1}^{101}x_i", children: { x: squares } });
-        expect(r.root.error).toMatch(/no item 101: it runs from 1 to 100/);
+        const x = { list: { index: "i", from: 1, mode: "values", text: "1 2 3" } };
+        const r = resultsOf({ latex: "\\sum_{i=1}^{4}x_i", children: { x } });
+        expect(r.root.error).toMatch(/no item 4: it runs from 1 to 3/);
     });
 
     test("a missing x read as x_i remembers the Σ's range", () => {
         const r = resultsOf({ latex: "\\sum_{i=1}^{100}x_i" });
         expect(r.root.missing).toEqual(["x"]);
-        expect(r.root.listHints.x).toEqual({ index: "i", from: 1, to: 100 });
+        expect(r.root.listHints.x.index).toBe("i");
     });
 
     test("a card named x_3 still wins over item 3 of a list", () => {

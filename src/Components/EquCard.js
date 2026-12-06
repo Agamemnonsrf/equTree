@@ -304,7 +304,9 @@ const EquCardView = ({
                         aria-expanded={showItems}
                         onClick={() => setShowItems((open) => !open)}
                     >
-                        {result.list.count.toLocaleString("en")} {result.list.count === 1 ? "item" : "items"}
+                        {result.list.rule
+                            ? "Items"
+                            : `${result.list.count.toLocaleString("en")} ${result.list.count === 1 ? "item" : "items"}`}
                         {showItems ? " ▴" : " ▾"}
                     </button>
                 </>
@@ -439,7 +441,7 @@ const EquCardView = ({
                     )}
 
                     <div className="result">{renderResult()}</div>
-                    {showItems && result.list && Array.isArray(result.value) && (
+                    {showItems && result.list && result.value && (
                         <ListItems name={label} value={result.value} />
                     )}
 
@@ -455,15 +457,14 @@ const EquCardView = ({
                                             className="chip"
                                             aria-label={
                                                 list
-                                                    ? `Add ${name} as a list: ${name}_${list.from} to ${name}_${list.to}`
+                                                    ? `Add ${name} as a list: one card for every ${name}_${list.index}`
                                                     : `Add a card for ${name}`
                                             }
-                                            title={list ? `One card holding ${name}_${list.from} … ${name}_${list.to}` : undefined}
+                                            title={list ? `One card for every ${name}_${list.index}` : undefined}
                                             onClick={() => actions.addChild(node.id, name, list || undefined)}
                                         >
                                             + {name}
                                             {list && <sub>{list.index}</sub>}
-                                            {list && ` (${list.to - list.from + 1})`}
                                         </button>
                                         <button
                                             className="chip chip-remove"

@@ -2,7 +2,7 @@ import { create, all } from "mathjs";
 import { latexToMath } from "./latex";
 import { inputsOf } from "./tree";
 import { derivative, integrate, limit, product, sum } from "./calculus";
-import { formatList, isList, listFrom, listItem, makeList, normalizeList, parseListText, rangeError } from "./lists";
+import { formatList, isList, listFrom, listItem, makeList, normalizeList, parseListText, previewRule, RuleList } from "./lists";
 
 const math = create(all);
 
@@ -317,21 +317,29 @@ const parseCard = (node) => {
     return parseEquation(node.latex, list && list.mode !== "values" ? list.index : null);
 };
 
-// A rule list's items, its equation evaluated for each index in turn.
+// A rule list: its equation, evaluated for an index when that item is read.
+// The first item it can work out is tried now, so a rule that can't work at
+// all (like 1/0) shows its error on the card.
 const computeList = (node, parsed, scope) => {
     const list = listOf(node);
-    const problem = rangeError(list);
-    if (problem) throw new Error(problem);
-    const items = [];
-    for (let k = list.from; k <= list.to; k++) {
+    const rule = new RuleList((k) => {
         scope[list.index] = k;
         const value = parsed.compiled.evaluate(scope);
         if (!isUsableValue(value) || isList(value)) {
             throw new Error(`${node.variable || "Item"}_${k} isn't a number`);
         }
-        items.push(value);
+        return value;
+    });
+    let firstError = null;
+    for (let k = 1; k <= 3; k++) {
+        try {
+            rule.item(k);
+            return rule;
+        } catch (err) {
+            firstError = firstError || err;
+        }
     }
-    return makeList(items, list.from);
+    throw firstError;
 };
 const valuesList = (node) => {
     const list = listOf(node);
@@ -343,11 +351,22 @@ const valuesList = (node) => {
 const computeCard = (node, parsed, scope) =>
     listOf(node) ? computeList(node, parsed, scope) : parsed.compiled.evaluate(scope);
 
-const displayOf = (value) => (isList(value) ? formatList(value, formatValue) : formatValue(value));
-const listInfo = (value) =>
-    isList(value)
-        ? { list: { from: listFrom(value), count: value.length }, listSig: value.map(formatValue).join(",") }
-        : {};
+const displayOf = (value) =>
+    value instanceof RuleList
+        ? previewRule(value, formatValue)
+        : isList(value)
+        ? formatList(value, formatValue)
+        : formatValue(value);
+// A rule list's later items can change without its preview changing, so it
+// never counts as the same result as before.
+let ruleSerial = 0;
+const listInfo = (value) => {
+    if (value instanceof RuleList) return { list: { rule: true }, listSig: `rule${++ruleSerial}` };
+    if (isList(value)) {
+        return { list: { from: listFrom(value), count: value.length }, listSig: value.map(formatValue).join(",") };
+    }
+    return {};
+};
 
 // The variables an equation needs (`symbols`) and those its calculus varies
 // directly (`bound`): x in ∫ x² dx is bound there, so it isn't a missing
@@ -518,13 +537,12 @@ export const evaluateAll = (state) => {
             (name) => !lookup(byName, name) && !CONSTANTS.has(name)
         );
         if (missing.length > 0) {
-            // a missing x read as x_i in Σ_{i=1}^{100} can be made a list of 100
+            // a missing x read as x_i can be made a list card
             const listHints = {};
             missing.forEach((name) => {
                 const hint = parsed.listHints[name];
                 if (!hint) return;
-                const own = list && hint.index === list.index && hint.from === undefined;
-                listHints[name] = own ? { ...hint, from: list.from, to: list.to } : hint;
+                listHints[name] = hint;
             });
             return finish({
                 kind: "missing",

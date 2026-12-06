@@ -2,18 +2,40 @@
 // instead of a hundred cards.
 //
 // A card becomes a list with `node.list`:
-//   { index: "i", from: 1, to: 100, mode: "rule" | "values", text: "" }
+//   { index: "i", from: 1, mode: "rule" | "values", text: "" }
 // In "rule" mode the card's equation gives every item from its index (x_i =
-// i², or 2·y_i from another list); in "values" mode the items are typed or
-// pasted into `text`, and `to` follows from how many there are.
+// i², or 2·y_i from another list). A rule list has no length: each item is
+// worked out when an equation reads it, so Σ_{i=1}^{3} reads 3 items and
+// Σ_{i=1}^{1000} reads 1000. In "values" mode the items are typed or pasted
+// into `text`, numbered from `from`.
 //
 // Other equations read the items with a subscript: x_i where i is the
 // variable of a Σ or ∏ (or of the list card's own rule), x_{i+1}, or x_3.
-// The value of a list card is a plain array that remembers the number of its
-// first item (`from`), so x_0 … x_99 works as well as x_1 … x_100.
+// The value of a values list is a plain array that remembers the number of
+// its first item (`from`), so x_0 … x_99 works as well as x_1 … x_100. A
+// rule list's value is a RuleList.
 
-export const MAX_LIST_ITEMS = 100000;
-export const DEFAULT_LIST = { index: "i", from: 1, to: 10, mode: "rule", text: "" };
+export const DEFAULT_LIST = { index: "i", from: 1, mode: "rule", text: "" };
+
+// The items of a rule list, each worked out (once) when it's read.
+export class RuleList {
+    constructor(compute) {
+        this.compute = compute;
+        this.cache = new Map();
+    }
+    item(k) {
+        if (!this.cache.has(k)) {
+            try {
+                this.cache.set(k, { value: this.compute(k) });
+            } catch (err) {
+                this.cache.set(k, { error: err });
+            }
+        }
+        const { value, error } = this.cache.get(k);
+        if (error) throw error;
+        return value;
+    }
+}
 
 // Numbers typed or pasted into a values list: separated by commas, spaces,
 // semicolons, tabs or new lines.
@@ -35,40 +57,49 @@ export const makeList = (values, from = 1) => {
     return values;
 };
 
-export const isList = (value) => Array.isArray(value);
+export const isList = (value) => Array.isArray(value) || value instanceof RuleList;
 export const listFrom = (value) => (value && Number.isInteger(value.from) ? value.from : 1);
 
 // The settings of a list card, made safe to use.
 export const normalizeList = (list) => {
     const merged = { ...DEFAULT_LIST, ...list };
-    const from = Number.isInteger(merged.from) ? merged.from : 1;
-    const to = Number.isInteger(merged.to) ? merged.to : from;
-    return { ...merged, from, to };
-};
-
-// The checks a rule list's range must pass, as an error message (or null).
-export const rangeError = ({ from, to }) => {
-    if (to < from) return "The list ends before it starts";
-    if (to - from + 1 > MAX_LIST_ITEMS) return `A list holds up to ${MAX_LIST_ITEMS.toLocaleString("en")} items`;
-    return null;
+    return { ...merged, from: Number.isInteger(merged.from) ? merged.from : 1 };
 };
 
 // x_k of `list`, for the listItem function equations call.
 export const listItem = (list, k, name = "The list") => {
     let items = list;
+    const whole = (index) => {
+        if (index && typeof index === "object" && "re" in index && Math.abs(index.im) < 1e-9) index = index.re;
+        if (typeof index !== "number" || !Number.isInteger(index)) {
+            throw new Error(`${name}'s items are numbered with whole numbers`);
+        }
+        return index;
+    };
+    if (items instanceof RuleList) return items.item(whole(k));
     if (items && items.isMatrix) items = items.toArray();
     if (!Array.isArray(items)) throw new Error(`${name} isn't a list, so ${name}_k means nothing`);
-    let index = k;
-    if (index && typeof index === "object" && "re" in index && Math.abs(index.im) < 1e-9) index = index.re;
-    if (typeof index !== "number" || !Number.isInteger(index)) {
-        throw new Error(`${name}'s items are numbered with whole numbers`);
-    }
+    const index = whole(k);
     const from = listFrom(list);
     const position = index - from;
     if (position < 0 || position >= items.length) {
         throw new Error(`${name} has no item ${index}: it runs from ${from} to ${from + items.length - 1}`);
     }
     return items[position];
+};
+
+// The first few items of a rule list, for its card: [1, 4, 9, …]. Items
+// that can't be worked out show as "?".
+export const previewRule = (list, format, count = 3) => {
+    const shown = [];
+    for (let k = 1; k <= count; k++) {
+        try {
+            shown.push(format(list.item(k)));
+        } catch (err) {
+            shown.push("?");
+        }
+    }
+    return `[${shown.join(", ")}, …]`;
 };
 
 // Short display of a list: [1, 4, 9, …, 10000].

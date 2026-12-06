@@ -3565,3 +3565,27 @@ button,
     justify-content: center;
     color: var(--text-muted);
 }
+
+.list-name {
+    font-family: "Times New Roman", serif;
+    font-style: italic;
+    font-size: 18px;
+    color: var(--text);
+}
+
+.list-range sub .list-field {
+    font-size: 13px;
+    padding: 2px 3px;
+}
+
+button.list-item-more {
+    width: 100%;
+    font: inherit;
+    border: none;
+    background: none;
+    cursor: pointer;
+}
+
+button.list-item-more:hover {
+    color: var(--text);
+}
