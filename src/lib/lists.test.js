@@ -60,6 +60,11 @@ describe("list cards", () => {
         expect(r.y.ok).toBe(true);
     });
 
+    test("Σ x over a whole list says to write x_n", () => {
+        const r = resultsOf({ latex: "\\sum_{n=1}^{10}x", children: { x: squares } });
+        expect(r.root.error).toBe("x is a list: write x_n to use its items one by one");
+    });
+
     test("going past the end says where the list runs", () => {
         const r = resultsOf({ latex: "\\sum_{i=1}^{101}x_i", children: { x: squares } });
         expect(r.root.error).toMatch(/no item 101: it runs from 1 to 100/);

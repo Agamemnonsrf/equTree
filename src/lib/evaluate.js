@@ -205,9 +205,17 @@ const calcIntegral = ([body, variable, from, to], _, scope) => {
     const f = (x) => realOf(run(body, bind(x)), "What's integrated");
     return integrate(f, limitOf(run(from, scope)), limitOf(run(to, scope)));
 };
+// A whole list where one number is wanted (Σ x instead of Σ x_n) gets an
+// error that says how to read its items.
+const notAList = (value, body, scope, variable) => {
+    if (!isList(value)) return value;
+    const symbol = body.filter((n) => n.isSymbolNode && isList(scope.get(n.name)))[0];
+    const name = symbol ? symbol.name : "That";
+    throw new Error(`${name} is a list: write ${name}_${variable} to use its items one by one`);
+};
 const calcSeries = (combine) => ([body, variable, from, to], _, scope) => {
     const bind = contextOf(scope).bind(variable.name, body);
-    const f = (n) => realOf(run(body, bind(n)), `Term ${n}`);
+    const f = (n) => realOf(notAList(run(body, bind(n)), body, scope, variable.name), `Term ${n}`);
     return combine(f, limitOf(run(from, scope)), limitOf(run(to, scope)));
 };
 const calcLimit = ([body, variable, to], _, scope) => {
