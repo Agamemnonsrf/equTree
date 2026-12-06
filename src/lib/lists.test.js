@@ -1,4 +1,4 @@
-import { evaluateAll, evaluateSubtree, setCalculusMode } from "./evaluate";
+import { evaluateAll, evaluateSubtree, friendlyError, setCalculusMode } from "./evaluate";
 import { listItem, makeList, parseListText } from "./lists";
 
 // { latex, list, children: { name: "latex" | { latex, list, children } } }
@@ -139,6 +139,14 @@ describe("list cards", () => {
 });
 
 describe("list helpers", () => {
+    test("mathjs's type errors read as one plain line", () => {
+        expect(
+            friendlyError("Unexpected type of argument in function pow (expected: number or Complex, actual: any, index: 0)")
+        ).toBe("Can't use ^ on that value");
+        expect(friendlyError("For A^b, A must be 2 dimensional (A has 1 dimensions)")).toMatch(/one of them is a list/);
+        expect(friendlyError("Needs x")).toBe("Needs x");
+    });
+
     test("parseListText splits on commas, spaces and new lines", () => {
         expect(parseListText("1,2  3;4\n5\t6").values).toEqual([1, 2, 3, 4, 5, 6]);
     });

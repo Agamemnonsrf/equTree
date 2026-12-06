@@ -523,6 +523,24 @@ export const parseEquation = (latex, ownIndex = null) => {
     return parsed;
 };
 
+// mathjs's own messages ("Unexpected type of argument in function pow
+// (expected: number or Complex or ...") are about its internals; these say
+// the same in a line.
+const FUNCTION_NAMES = { pow: "^", add: "+", subtract: "−", multiply: "×", divide: "÷", unaryMinus: "−" };
+export const friendlyError = (message) => {
+    const typed = /Unexpected type of argument in function (\w+)/.exec(message);
+    if (typed) {
+        const fn = typed[1];
+        return FUNCTION_NAMES[fn] ? `Can't use ${FUNCTION_NAMES[fn]} on that value` : `${fn} can't take that value`;
+    }
+    if (/Too (many|few) arguments in function (\w+)/.test(message)) {
+        return `${/function (\w+)/.exec(message)[1]} got the wrong number of values`;
+    }
+    if (/Dimension mismatch|dimensional|dimensions/i.test(message)) return "Those don't fit together: one of them is a list";
+    if (/Undefined function (\w+)/.test(message)) return `There's no function called ${/function (\w+)/.exec(message)[1]}`;
+    return message;
+};
+
 const cleanError = (message) => {
     if (/Unexpected end of expression/.test(message)) return "Incomplete";
     if (/Syntax error|Unexpected|Value expected|Parenthesis/.test(message)) {
@@ -647,7 +665,7 @@ export const evaluateAll = (state) => {
             try {
                 scope[name] = inputValue(found, inputResult.value);
             } catch (err) {
-                return finish({ kind: "eval", error: err.message });
+                return finish({ kind: "eval", error: friendlyError(err.message) });
             }
         }
 
@@ -659,7 +677,7 @@ export const evaluateAll = (state) => {
             }
             return finish({ value, display: displayOf(value), ...listInfo(value) });
         } catch (err) {
-            return finish({ kind: "eval", error: err.message });
+            return finish({ kind: "eval", error: friendlyError(err.message) });
         }
     };
 
