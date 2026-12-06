@@ -197,6 +197,9 @@ export const latexToMath = (latex, options = {}) => {
 
     // \frac{d}{dx}, \frac{dy}{dx}, \frac{d^2y}{dx^2} (or with \partial).
     const derivative = (numerator, denominator) => {
+        if (/^\s*(?:d|\\partial)\s*\^\s*\{?\s*[a-zA-Z\\]/.test(numerator)) {
+            throw new Error("A derivative's order has to be a number, like d²f/dx² (up to the 4th)");
+        }
         const top = /^\s*(?:d|\\partial)\s*(?:\^\s*\{?\s*(\d+)\s*\}?)?\s*([\s\S]*)$/.exec(numerator);
         const bottom = /^\s*(?:d|\\partial)\s*([\s\S]+?)\s*(?:\^\s*\{?\s*(\d+)\s*\}?)?\s*$/.exec(denominator);
         if (!top || !bottom) return null;

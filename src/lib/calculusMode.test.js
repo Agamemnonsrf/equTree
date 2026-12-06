@@ -136,3 +136,7 @@ describe("calculus in cards", () => {
         setCalculusMode(true);
     });
 });
+
+test("a derivative of order n says the order has to be a number", () => {
+    expect(() => latexToMath("\\frac{\\partial^nf}{\\partial x^n}", { calculus: true })).toThrow(/order has to be a number/);
+});
