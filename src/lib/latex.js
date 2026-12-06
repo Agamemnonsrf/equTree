@@ -197,11 +197,10 @@ export const latexToMath = (latex, options = {}) => {
 
     // \frac{d}{dx}, \frac{dy}{dx}, \frac{d^2y}{dx^2} (or with \partial).
     const derivative = (numerator, denominator) => {
-        if (/^\s*(?:d|\\partial)\s*\^\s*\{?\s*[a-zA-Z\\]/.test(numerator)) {
-            throw new Error("A derivative's order has to be a number, like d²f/dx² (up to the 4th)");
-        }
-        const top = /^\s*(?:d|\\partial)\s*(?:\^\s*\{?\s*(\d+)\s*\}?)?\s*([\s\S]*)$/.exec(numerator);
-        const bottom = /^\s*(?:d|\\partial)\s*([\s\S]+?)\s*(?:\^\s*\{?\s*(\d+)\s*\}?)?\s*$/.exec(denominator);
+        // the order: d^2, d^{10}, d^n or d^{n+1}
+        const ORDER = String.raw`(?:\^\s*(\{[^{}]*\}|\d+|[a-zA-Z]))?`;
+        const top = new RegExp(String.raw`^\s*(?:d|\\partial)\s*${ORDER}\s*([\s\S]*)$`).exec(numerator);
+        const bottom = new RegExp(String.raw`^\s*(?:d|\\partial)\s*([\s\S]+?)\s*${ORDER}\s*$`).exec(denominator);
         if (!top || !bottom) return null;
         let name;
         try {
@@ -209,12 +208,14 @@ export const latexToMath = (latex, options = {}) => {
         } catch (err) {
             return null;
         }
-        const order = Number(top[1] || 1);
-        if (order !== Number(bottom[2] || 1)) {
-            throw new Error(`The orders in d^${top[1] || 1}/d${name}^${bottom[2] || 1} don't match`);
+        const orderOf = (raw) => (raw || "1").replace(/^\{|\}$/g, "").replace(/\s+/g, "");
+        const order = orderOf(top[1]);
+        if (order !== orderOf(bottom[2])) {
+            throw new Error(`The orders in d^${order}/d${name}^${orderOf(bottom[2])} don't match`);
         }
         const operand = top[2].trim() ? `(${convert(top[2])})` : parseTerm();
-        return ` calcDerivative(${operand}, ${name}, ${order})`;
+        const orderExpression = /^\d+$/.test(order) ? order : `(${convert(order)})`;
+        return ` calcDerivative(${operand}, ${name}, ${orderExpression})`;
     };
 
     // \int_{a}^{b} ... dx: the integrand runs up to the last "d<variable>"
@@ -450,7 +451,8 @@ export const latexToMath = (latex, options = {}) => {
             const raw = parseArg();
             const sub = raw.replace(/\s+/g, "");
             // x_1, x_i, v_{max} are names; x_{i+1} reads item i+1 of a list x
-            if (/^[a-zA-Z0-9]*$/.test(sub)) return `_${sub}`;
+            // a space ends the name, so c_nx is c_n times x
+            if (/^[a-zA-Z0-9]*$/.test(sub)) return `_${sub} `;
             return `[(${raw})]`;
         }
         i++;

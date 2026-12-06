@@ -2,6 +2,7 @@ import { create, all } from "mathjs";
 import { latexToMath } from "./latex";
 import { inputsOf } from "./tree";
 import { derivative, integrate, limit, product, sum } from "./calculus";
+import * as taylor from "./taylor";
 import { formatList, isList, listFrom, listItem, makeList, normalizeList, previewRule, RuleList, splitListText } from "./lists";
 
 const math = create(all);
@@ -166,9 +167,153 @@ const withCalculus = (scope, nodes, cardId, overrides) => {
             if (name in scope) return scope[name];
             throw new Error(`d/d${name} needs a card named ${name} to say where to take it`);
         },
+        // The exact `order`-th derivative of `body` with respect to `name`
+        // at x0 (see exactDerivative), or a taylor.Unsupported error.
+        exact(name, body, x0, order) {
+            return exactDerivative({ nodes, cardId, name, body, x0, order, scope, overrides });
+        },
     };
     return scope;
 };
+
+// ---------- Exact derivatives ----------
+//
+// d^n f/dx^n of any order, exactly: f's equation, and the equations of the
+// cards in between that depend on x, are evaluated together with Taylor
+// series arithmetic (see taylor.js) instead of numbers. Parts that don't
+// depend on x are worked out as plain numbers. Anything the series can't go
+// through (a sum inside f, a list that depends on x, complex values) throws
+// taylor.Unsupported, and the caller falls back to numeric differences.
+const SERIES_OPERATORS = {
+    add: (a, b) => taylor.add(a, b),
+    subtract: (a, b) => taylor.sub(a, b),
+    multiply: (a, b) => taylor.mul(a, b),
+    divide: (a, b) => taylor.div(a, b),
+    pow: (a, b) => taylor.pow(a, b),
+    unaryMinus: (a) => taylor.neg(a),
+    unaryPlus: (a) => a,
+};
+
+const ROUNDING_WRAPPERS = {
+    snapNoise: (a) => a,
+    cancelAdd: (a, b) => taylor.add(a, b),
+    cancelSubtract: (a, b) => taylor.sub(a, b),
+};
+
+const exactDerivative = ({ nodes, cardId, name, body, x0, order, scope, overrides }) => {
+    const pinned = new Set(findCards(nodes, cardId, name, body));
+    const dependsMemo = new Map();
+    const dependsOnX = (id) => {
+        if (pinned.has(id)) return true;
+        if (dependsMemo.has(id)) return dependsMemo.get(id);
+        dependsMemo.set(id, false); // guards cycles in old saves
+        const result = inputsOf(nodes, nodes[id]).some((input) => dependsOnX(input.id));
+        dependsMemo.set(id, result);
+        return result;
+    };
+    const valueOf = (id) => {
+        const value = id in overrides ? overrides[id] : evaluateSubtree(nodes, id, overrides)[id];
+        if (value === undefined) throw new taylor.Unsupported("a card that isn't solved");
+        return value;
+    };
+    const realValue = (value) => {
+        const number = toReal(value);
+        if (number === null) throw new taylor.Unsupported("a value that isn't a real number");
+        return number;
+    };
+    const constant = (value) => taylor.constant(realValue(value), order);
+    const cardSeries = new Map();
+
+    // ctx: resolve(name) → { variable } | { card: id } | { value } | null,
+    // and `values`, what the x-free parts are evaluated with.
+    const interpret = (node, ctx) => {
+        const symbols = node.filter((n) => n.isSymbolNode).map((n) => n.name);
+        const resolved = symbols.map((n) => ctx.resolve(n));
+        if (!resolved.some((r) => r && (r.variable || r.card))) {
+            // nothing in here depends on x: a plain number
+            let value;
+            try {
+                value = run(node, ctx.values);
+            } catch (err) {
+                throw new taylor.Unsupported(err.message);
+            }
+            return constant(value);
+        }
+        if (node.isParenthesisNode) return interpret(node.content, ctx);
+        if (node.isSymbolNode) {
+            const r = ctx.resolve(node.name);
+            if (r.variable) return taylor.variable(x0, order);
+            return seriesOfCard(r.card);
+        }
+        if (node.isOperatorNode && SERIES_OPERATORS[node.fn]) {
+            return SERIES_OPERATORS[node.fn](...node.args.map((arg) => interpret(arg, ctx)));
+        }
+        // the rounding clean-up's wrappers (see cleanRounding)
+        if (node.isFunctionNode && node.fn.isSymbolNode && ROUNDING_WRAPPERS[node.fn.name]) {
+            return ROUNDING_WRAPPERS[node.fn.name](...node.args.map((arg) => interpret(arg, ctx)));
+        }
+        if (node.isFunctionNode && node.fn.isSymbolNode && taylor.FUNCTIONS[node.fn.name]) {
+            return taylor.FUNCTIONS[node.fn.name](...node.args.map((arg) => interpret(arg, ctx)));
+        }
+        if (node.isFunctionNode && node.fn.isSymbolNode && CALCULUS_FUNCTIONS.has(node.fn.name)) {
+            throw new taylor.Unsupported("calculus inside it");
+        }
+        if (node.isFunctionNode && node.fn.isSymbolNode && node.fn.name === "listItem") {
+            throw new taylor.Unsupported("a list that changes with it");
+        }
+        throw new taylor.Unsupported(node.isFunctionNode ? `${node.fn.toString()}()` : `the ${node.op || node.type} in it`);
+    };
+
+    const seriesOfCard = (id) => {
+        if (cardSeries.has(id)) return cardSeries.get(id);
+        const card = nodes[id];
+        if (card.list) throw new taylor.Unsupported("a list that changes with it");
+        const parsed = parseCard(card);
+        if (!parsed.node) throw new taylor.Unsupported("a card that isn't solved");
+        const byName = inputsByName(inputsOf(nodes, card));
+        const values = {};
+        const resolve = (symbol) => {
+            const found = lookup(byName, symbol);
+            if (!found) return CONSTANTS.has(symbol) ? null : { value: undefined };
+            if (found.item !== undefined) {
+                if (dependsOnX(found.id)) throw new taylor.Unsupported("a list that changes with it");
+                return { value: listItem(valueOf(found.id), found.item, found.base) };
+            }
+            if (pinned.has(found.id)) return { variable: true };
+            if (dependsOnX(found.id)) return { card: found.id };
+            return { value: valueOf(found.id) };
+        };
+        parsed.symbols.forEach((symbol) => {
+            const r = resolve(symbol);
+            if (r && "value" in r) values[symbol] = r.value;
+        });
+        const series = interpret(parsed.node, { resolve, values });
+        cardSeries.set(id, series);
+        return series;
+    };
+
+    // the body itself, in the scope of the card it's written in
+    const ownInputs = inputsByName(inputsOf(nodes, nodes[cardId]));
+    const resolveTop = (symbol) => {
+        if (symbol === name) return { variable: true };
+        const found = lookup(ownInputs, symbol);
+        if (found && dependsOnX(found.id)) {
+            if (found.item !== undefined) throw new taylor.Unsupported("a list that changes with it");
+            return { card: found.id };
+        }
+        return CONSTANTS.has(symbol) && !(symbol in scope) ? null : { value: scope[symbol] };
+    };
+    const series = interpret(body, { resolve: resolveTop, values: scope });
+    return taylor.derivativeFrom(series, order);
+};
+
+const ordinal = (n) => {
+    const tens = n % 100;
+    if (tens >= 11 && tens <= 13) return `${n}th`;
+    return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+};
+
+const MAX_ORDER = 100;
 
 const compiledNodes = new WeakMap();
 const run = (node, scope) => {
@@ -218,12 +363,26 @@ const limitOf = (value) => (value === Infinity || value === -Infinity ? value : 
 
 // The calculus functions get their arguments unevaluated (rawArgs), so the
 // body can be evaluated again for every value its variable takes.
+// Exact when it can be (see exactDerivative), numeric differences
+// otherwise, which only go up to the 4th order.
 const calcDerivative = ([body, variable, order], _, scope) => {
     const context = contextOf(scope);
+    const n = order ? realOf(run(order, scope), "The order") : 1;
+    if (!Number.isInteger(n) || n < 0) throw new Error(`A derivative's order is a whole number, not ${formatValue(n)}`);
+    if (n > MAX_ORDER) throw new Error(`Derivatives go up to the ${MAX_ORDER}th order`);
+    if (n === 0) return run(body, scope);
     const at = realOf(context.pointOf(variable.name, body), variable.name);
+    try {
+        const exact = context.exact(variable.name, body, at, n);
+        if (Number.isFinite(exact)) return exact;
+        throw new taylor.Unsupported("a value that grows without bound");
+    } catch (err) {
+        if (!(err instanceof taylor.Unsupported)) throw err;
+        if (n > 4) throw new Error(`Can't take the ${ordinal(n)} derivative of that exactly: it has ${err.message}`);
+    }
     const bind = context.bind(variable.name, body);
     const f = (x) => realOf(run(body, bind(x)), "The function");
-    return derivative(f, at, order ? realOf(run(order, scope), "The order") : 1);
+    return derivative(f, at, n);
 };
 const calcIntegral = ([body, variable, from, to], _, scope) => {
     const bind = contextOf(scope).bind(variable.name, body);
@@ -546,6 +705,7 @@ export const parseEquation = (latex, ownIndex = null) => {
                 bound,
                 listHints: indexed.hints,
                 bare: bareSymbols(node),
+                node,
                 compiled: cleanRounding(node).compile(),
             };
         } catch (err) {

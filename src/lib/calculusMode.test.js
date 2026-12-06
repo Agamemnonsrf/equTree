@@ -137,6 +137,53 @@ describe("calculus in cards", () => {
     });
 });
 
-test("a derivative of order n says the order has to be a number", () => {
-    expect(() => latexToMath("\\frac{\\partial^nf}{\\partial x^n}", { calculus: true })).toThrow(/order has to be a number/);
+describe("exact derivatives of any order", () => {
+    test("reads an order written as a letter", () => {
+        expect(latexToMath("\\frac{\\partial^nf}{\\partial x^n}", { calculus: true }).replace(/\s+/g, " ").trim()).toBe(
+            "calcDerivative((f), x, (n))"
+        );
+        expect(() => latexToMath("\\frac{d^nf}{dx^m}", { calculus: true })).toThrow(/don't match/);
+    });
+
+    test("high orders are exact", () => {
+        const tenth = valueOf({ latex: "\\frac{d^{10}}{dx^{10}}\\sin\\left(x\\right)", children: { x: "1" } });
+        expect(tenth.value).toBeCloseTo(-Math.sin(1), 12);
+        const through = valueOf({
+            latex: "\\frac{d^{7}f}{dx^{7}}",
+            children: { f: { latex: "e^{2x}\\cdot x^3", children: { x: "0.5" } } },
+        });
+        // d^7/dx^7 x^3 e^{2x} = e^{2x}(128x^3 + 1344x^2 + 4032x + 3360)
+        const x = 0.5;
+        expect(through.value).toBeCloseTo(Math.exp(2 * x) * (128 * x ** 3 + 1344 * x ** 2 + 4032 * x + 3360), 6);
+    });
+
+    test("a Taylor series from a list of derivatives", () => {
+        const doc = {
+            trees: [{ id: "t", rootId: "root" }],
+            nodes: {
+                root: { id: "root", parent: null, variable: null, latex: "\\sum_{n=0}^{\\infty}c_nx^n", children: ["c", "x"] },
+                c: {
+                    id: "c",
+                    parent: "root",
+                    variable: "c",
+                    latex: "\\frac{\\frac{\\partial^nf}{\\partial t^n}}{n!}",
+                    list: { index: "n", from: 0, mode: "rule" },
+                    children: ["f"],
+                },
+                f: { id: "f", parent: "c", variable: "f", latex: "e^t", children: ["t"] },
+                t: { id: "t", parent: "f", variable: "t", latex: "0", children: [] },
+                x: { id: "x", parent: "root", variable: "x", latex: "1", children: [] },
+            },
+        };
+        expect(evaluateAll(doc).root.value).toBeCloseTo(Math.E, 10);
+    });
+
+    test("past the 4th order, what can't be done exactly says why", () => {
+        const r = valueOf({
+            latex: "\\frac{d^{5}f}{dx^{5}}",
+            children: { f: { latex: "\\sum_{k=1}^{3}x^k", children: { x: "1" } } },
+        });
+        expect(r.error).toMatch(/Can't take the 5th derivative of that exactly: it has calculus inside it/);
+        expect(valueOf({ latex: "\\frac{d^{2.5}}{dx^{2.5}}x", children: { x: "1" } }).error).toMatch(/whole number/);
+    });
 });

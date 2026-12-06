@@ -383,7 +383,8 @@ const CalculusGuide = () => (
             </dd>
             <dt>Higher derivatives</dt>
             <dd>
-                <Keys>d^2/dx^2</Keys>, up to the 4th. <Keys>partial</Keys> writes ∂.
+                <Keys>d^2/dx^2</Keys>, any order, even a letter: <Keys>d^n/dx^n</Keys> inside a Σ or a
+                list. They're exact, worked out through the cards in between. <Keys>partial</Keys> writes ∂.
             </dd>
             <dt>Integral</dt>
             <dd>

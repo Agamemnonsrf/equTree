@@ -44,6 +44,7 @@ describe("latexToMath", () => {
         expect(latexToMath("ab+c")).toBe("ab+c");
         expect(evalLatex("\\theta+1", { theta: 1 })).toBe(2);
         expect(evalLatex("x_1+x_{2}", { x_1: 1, x_2: 2 })).toBe(3);
+        expect(evalLatex("x_1y", { x_1: 2, y: 5 })).toBe(10);
     });
 
     test("rejects unbalanced or unsupported input", () => {
