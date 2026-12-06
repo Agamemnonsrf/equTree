@@ -186,4 +186,40 @@ describe("exact derivatives of any order", () => {
         expect(r.error).toMatch(/Can't take the 5th derivative of that exactly: it has calculus inside it/);
         expect(valueOf({ latex: "\\frac{d^{2.5}}{dx^{2.5}}x", children: { x: "1" } }).error).toMatch(/whole number/);
     });
+
+    test("dⁿf/dxⁿ(a) takes the derivative at x = a", () => {
+        expect(latexToMath("\\frac{d^nf}{dx^n}\\left(a\\right)", { calculus: true }).replace(/\s+/g, " ").trim()).toBe(
+            "calcDerivative((f), x, (n), (a))"
+        );
+        const at = (latex) =>
+            valueOf({ latex, children: { f: { latex: "\\sin\\left(x\\right)", children: { x: "1" } }, a: "0.5" } }).value;
+        expect(at("\\frac{d^3f}{dx^3}\\left(a\\right)")).toBeCloseTo(-Math.cos(0.5), 10);
+        expect(at("\\frac{\\partial^0f}{\\partial x^0}\\left(a\\right)")).toBeCloseTo(Math.sin(0.5), 10);
+        expect(at("\\frac{df}{dx}\\left(2a\\right)")).toBeCloseTo(Math.cos(1), 10);
+    });
+
+    test("something that doesn't change with x has derivative 0", () => {
+        const flat = { f: "\\cos\\left(10\\right)" };
+        expect(valueOf({ latex: "\\frac{d^2f}{dx^2}", children: flat }).value).toBe(0);
+        expect(valueOf({ latex: "\\frac{d^0f}{dx^0}", children: flat }).value).toBeCloseTo(Math.cos(10), 10);
+        expect(valueOf({ latex: "\\frac{df}{dx}\\left(3\\right)", children: flat }).value).toBe(0);
+        // x itself with no card to say where: still asks
+        expect(valueOf({ latex: "\\frac{d}{dx}x^2" }).error).toMatch(/needs a card named x/);
+    });
+
+    test("a Taylor series written as Σ c_n (x-a)^n with c_n = dⁿf/dxⁿ(a)/n!", () => {
+        const nodes = {
+            r: { id: "r", parent: null, variable: null, latex: "\\sum_{n=0}^{\\infty}c_n\\left(x-a\\right)^n", children: ["c", "x", "a"] },
+            c: {
+                id: "c", parent: "r", variable: "c", children: ["f"], links: [{ id: "a", variable: "a" }],
+                latex: "\\frac{\\frac{\\partial^nf}{\\partial x^n}\\left(a\\right)}{n!}",
+                list: { index: "n", from: 0, end: null, mode: "rule" },
+            },
+            f: { id: "f", parent: "c", variable: "f", latex: "\\cos\\left(10\\right)", children: [] },
+            x: { id: "x", parent: "r", variable: "x", latex: "1", children: [] },
+            a: { id: "a", parent: "r", variable: "a", latex: "100", children: [] },
+        };
+        const results = evaluateAll({ trees: [{ id: "t", rootId: "r" }], nodes });
+        expect(results.r.value).toBeCloseTo(Math.cos(10), 10);
+    });
 });

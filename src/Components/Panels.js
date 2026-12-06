@@ -385,6 +385,7 @@ const CalculusGuide = () => (
             <dd>
                 <Keys>d^2/dx^2</Keys>, any order, even a letter: <Keys>d^n/dx^n</Keys> inside a Σ or a
                 list. They're exact, worked out through the cards in between. <Keys>partial</Keys> writes ∂.
+                Brackets right after dⁿf/dxⁿ say where to take it: <Keys>(a)</Keys> means at x = a.
             </dd>
             <dt>Integral</dt>
             <dd>

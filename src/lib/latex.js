@@ -215,6 +215,13 @@ export const latexToMath = (latex, options = {}) => {
         }
         const operand = top[2].trim() ? `(${convert(top[2])})` : parseTerm();
         const orderExpression = /^\d+$/.test(order) ? order : `(${convert(order)})`;
+        // dⁿf/dxⁿ(a): the derivative taken at x = a
+        if (top[2].trim()) {
+            skipSpaces();
+            if (s.startsWith("\\left(", i)) {
+                return ` calcDerivative(${operand}, ${name}, ${orderExpression}, ${parseAtom()})`;
+            }
+        }
         return ` calcDerivative(${operand}, ${name}, ${orderExpression})`;
     };
 

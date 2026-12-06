@@ -17,8 +17,26 @@ const parseCache = new Map();
 // In handwritten math "x(y+1)" means x times (y+1), but mathjs reads it as a
 // call to a function named x. Rewrite calls to anything that isn't a real
 // function into multiplications.
+const isFakeCall = (node) =>
+    node.isFunctionNode && node.fn.isSymbolNode && typeof math[node.fn.name] !== "function" && node.args.length === 1;
 const toImplicitMultiplication = (root) =>
     root.transform((node) => {
+        // a(x-1)^2 is a·(x-1)², not (a(x-1))²
+        if (node.isOperatorNode && node.fn === "pow" && isFakeCall(node.args[0])) {
+            const [call, exponent] = node.args;
+            return new math.OperatorNode(
+                "*",
+                "multiply",
+                [
+                    call.fn,
+                    new math.OperatorNode("^", "pow", [
+                        new math.ParenthesisNode(toImplicitMultiplication(call.args[0])),
+                        toImplicitMultiplication(exponent),
+                    ]),
+                ],
+                true
+            );
+        }
         if (
             !node.isFunctionNode ||
             !node.fn.isSymbolNode ||
@@ -135,6 +153,7 @@ const findCards = (nodes, cardId, name, body) => {
 // gives a function from a value to a scope where `name` has that value, and
 // `pointOf(name, body)` is the value it has now (where a derivative is taken).
 // Every card of that name the body depends on is pinned: t is t throughout.
+const UNCHANGING = Symbol("nothing here changes with the variable");
 const withCalculus = (scope, nodes, cardId, overrides) => {
     if (!calculusMode) return scope;
     scope[CONTEXT] = {
@@ -167,7 +186,10 @@ const withCalculus = (scope, nodes, cardId, overrides) => {
                 return pinned in overrides ? overrides[pinned] : evaluateSubtree(nodes, pinned, overrides)[pinned];
             }
             if (name in scope) return scope[name];
-            throw new Error(`d/d${name} needs a card named ${name} to say where to take it`);
+            // f doesn't use x at all (not even through its cards): f is a
+            // constant as far as x goes, so its derivatives are 0
+            if (!symbolsOf(body).has(name)) return UNCHANGING;
+            throw new Error(`d/d${name} needs a card named ${name} to say where to take it (or write the point after it: df/d${name}(2))`);
         },
         // The exact `order`-th derivative of `body` with respect to `name`
         // at x0 (see exactDerivative), or a taylor.Unsupported error.
@@ -367,13 +389,21 @@ const limitOf = (value) => (value === Infinity || value === -Infinity ? value : 
 // body can be evaluated again for every value its variable takes.
 // Exact when it can be (see exactDerivative), numeric differences
 // otherwise, which only go up to the 4th order.
-const calcDerivative = ([body, variable, order], _, scope) => {
+const calcDerivative = ([body, variable, order, point], _, scope) => {
     const context = contextOf(scope);
     const n = order ? realOf(run(order, scope), "The order") : 1;
     if (!Number.isInteger(n) || n < 0) throw new Error(`A derivative's order is a whole number, not ${formatValue(n)}`);
     if (n > MAX_ORDER) throw new Error(`Derivatives go up to the ${MAX_ORDER}th order`);
-    if (n === 0) return run(body, scope);
-    const at = realOf(context.pointOf(variable.name, body), variable.name);
+    // dⁿf/dxⁿ(a) is taken at x = a; otherwise where x is now
+    let at;
+    if (point) {
+        at = realOf(run(point, scope), `The point the derivative is taken at (${variable.name} = …)`);
+    } else {
+        const now = context.pointOf(variable.name, body);
+        if (now === UNCHANGING) return n === 0 ? run(body, scope) : 0;
+        at = realOf(now, variable.name);
+    }
+    if (n === 0) return point ? run(body, context.bind(variable.name, body)(at)) : run(body, scope);
     try {
         const exact = context.exact(variable.name, body, at, n);
         if (Number.isFinite(exact)) return exact;

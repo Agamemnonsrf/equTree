@@ -37,6 +37,14 @@ describe("parseEquation", () => {
         );
     });
 
+    test("a power after juxtaposed brackets only raises the brackets", () => {
+        const at = (latex) => parseEquation(latex).compiled.evaluate({ a: 2, b: 3, x: 4 });
+        expect(at("a\\left(x-1\\right)^2")).toBe(18);
+        expect(at("-a\\left(x\\right)^2")).toBe(-32);
+        expect(at("a\\left(b\\left(x\\right)^2\\right)^3")).toBe(2 * 48 ** 3);
+        expect(at("\\sin\\left(x\\right)^2")).toBeCloseTo(Math.sin(4) ** 2, 12);
+    });
+
     test("flags assignments", () => {
         expect(parseEquation("x=3").error).toMatch(/=/);
     });
