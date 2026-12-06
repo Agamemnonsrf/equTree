@@ -3538,6 +3538,8 @@ button,
 .list-items {
     max-height: 180px;
     overflow-y: auto;
+    /* reaching the end doesn't carry on into the page */
+    overscroll-behavior: contain;
     margin: 6px 0 2px;
     border-radius: 8px;
     background-color: var(--field-bg);

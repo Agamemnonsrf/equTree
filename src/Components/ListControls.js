@@ -154,11 +154,34 @@ const Row = ({ name, k, children, title }) => (
     </div>
 );
 
+// The scrolling box of items. A two-finger scroll or mouse wheel over it
+// scrolls the items only, and doesn't also zoom the canvas; a pinch (which
+// browsers send as a wheel with Ctrl held) still zooms the canvas. When the
+// items all fit, there's nothing to scroll and the canvas zooms as usual.
+// It's a native listener because the canvas's zoom listens natively too.
+const ScrollBox = ({ children }) => {
+    const ref = React.useRef(null);
+    React.useEffect(() => {
+        const el = ref.current;
+        const onWheel = (e) => {
+            if (e.ctrlKey || e.metaKey) return;
+            if (el.scrollHeight <= el.clientHeight + 1) return;
+            e.stopPropagation();
+        };
+        el.addEventListener("wheel", onWheel, { passive: true });
+        return () => el.removeEventListener("wheel", onWheel);
+    }, []);
+    return (
+        <div className="list-items no-drag" ref={ref}>
+            {children}
+        </div>
+    );
+};
+
 // Every item of a list value, in a scrolling box. A rule list has no end,
 // so it shows a page of items and more on request.
 export const ListItems = ({ name, value }) => {
     const [ruleCount, setRuleCount] = React.useState(RULE_PAGE);
-    const stop = (e) => e.stopPropagation();
     if (value instanceof RuleList) {
         const rows = [];
         for (let k = 1; k <= ruleCount; k++) {
@@ -177,17 +200,17 @@ export const ListItems = ({ name, value }) => {
             );
         }
         return (
-            <div className="list-items no-drag" onWheel={stop}>
+            <ScrollBox>
                 {rows}
                 <button className="list-item list-item-more" onClick={() => setRuleCount((n) => n + RULE_PAGE)}>
                     Show more
                 </button>
-            </div>
+            </ScrollBox>
         );
     }
     const from = value.from || 1;
     return (
-        <div className="list-items no-drag" onWheel={stop}>
+        <ScrollBox>
             {value.slice(0, SHOWN_ITEMS).map((item, k) => (
                 <Row key={k} name={name} k={from + k}>
                     {formatValue(item)}
@@ -196,7 +219,7 @@ export const ListItems = ({ name, value }) => {
             {value.length > SHOWN_ITEMS && (
                 <div className="list-item list-item-more">and {(value.length - SHOWN_ITEMS).toLocaleString("en")} more</div>
             )}
-        </div>
+        </ScrollBox>
     );
 };
 
