@@ -3635,3 +3635,69 @@ button.list-item-more:hover {
 .list-toggle[aria-expanded="true"] .list-toggle-arrow {
     transform: rotate(180deg);
 }
+
+/* Calculus mode and its guide, as one pill: the guide only exists in
+   calculus mode, so it lives inside that button. */
+.tool-split {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    transition: background-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+
+.tool-split.on {
+    background-color: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tool-split.on .tool-btn.on,
+.tool-split.on .tool-btn.on:hover:not(:disabled) {
+    background: none;
+    box-shadow: none;
+}
+
+.tool-split.on .tool-btn-calculus {
+    padding-right: 8px;
+}
+
+.tool-split .tool-btn-guide {
+    position: relative;
+    color: var(--accent);
+    margin-right: 2px;
+    animation: guide-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* a thin line between the two halves */
+.tool-split .tool-btn-guide::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 9px;
+    bottom: 9px;
+    width: 1.5px;
+    border-radius: 1px;
+    background-color: var(--accent);
+    opacity: 0.35;
+}
+
+.tool-split .tool-btn-guide:hover:not(:disabled) {
+    background-color: var(--accent-soft);
+}
+
+/* the guide is open */
+.tool-split.on .tool-btn-guide.on,
+.tool-split.on .tool-btn-guide.on:hover:not(:disabled) {
+    background-color: var(--accent);
+    color: white;
+}
+
+.tool-split .tool-btn-guide.on::before {
+    opacity: 0;
+}
+
+@keyframes guide-in {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+}

@@ -128,18 +128,31 @@ export const CanvasToolbar = ({
                         title="Selection mode (S): drag on the empty canvas to select cards (or hold Shift any time). Drag with the middle button to pan."
                         onClick={actions.toggleSelectMode}
                     />
-                    <ToolButton
-                        icon="integral"
-                        label={compact ? undefined : "Calculus"}
-                        pressed={calculus}
-                        className="tool-btn-calculus"
-                        title={
-                            calculus
-                                ? "Calculus mode is on for this canvas: click to turn it off"
-                                : "Calculus mode: derivatives, integrals, sums and limits in this canvas"
-                        }
-                        onClick={actions.toggleCalculus}
-                    />
+                    {/* the calculus guide sits inside the calculus button, since it
+                        only applies (and only shows) in calculus mode */}
+                    <span className={`tool-split ${calculus ? "on" : ""}`}>
+                        <ToolButton
+                            icon="integral"
+                            label={compact ? undefined : "Calculus"}
+                            pressed={calculus}
+                            className="tool-btn-calculus"
+                            title={
+                                calculus
+                                    ? "Calculus mode is on for this canvas: click to turn it off"
+                                    : "Calculus mode: derivatives, integrals, sums and limits in this canvas"
+                            }
+                            onClick={actions.toggleCalculus}
+                        />
+                        {calculus && (
+                            <ToolButton
+                                icon="book"
+                                pressed={open === "guide"}
+                                className="tool-btn-guide"
+                                title="Calculus guide: what to type for derivatives, integrals, sums and limits"
+                                onClick={() => toggle("guide")}
+                            />
+                        )}
+                    </span>
                     <span className="toolbar-divider" />
                     {/* on a phone, pinch to zoom */}
                     {!compact && (
@@ -174,14 +187,6 @@ export const CanvasToolbar = ({
                         title="Appearance: theme, background and lines"
                         onClick={() => toggle("appearance")}
                     />
-                    {calculus && (
-                        <ToolButton
-                            icon="book"
-                            pressed={open === "guide"}
-                            title="Calculus guide"
-                            onClick={() => toggle("guide")}
-                        />
-                    )}
                 </>
             )}
             <ToolButton
