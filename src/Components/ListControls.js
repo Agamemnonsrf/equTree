@@ -202,3 +202,25 @@ export const ListItems = ({ name, value }) => {
 
 // The settings for a new list card made for a missing x read as x_i.
 export const listFromHint = (hint) => ({ ...DEFAULT_LIST, index: (hint && hint.index) || DEFAULT_LIST.index });
+
+// The items box, sliding open and shut. Its rows are only rendered while
+// it's open (or closing), so closed lists cost nothing.
+export const ListDrawer = ({ open, name, value }) => {
+    const [closing, setClosing] = React.useState(false);
+    const wasOpen = React.useRef(open);
+    React.useEffect(() => {
+        if (wasOpen.current && !open) setClosing(true);
+        if (open) setClosing(false);
+        wasOpen.current = open;
+    }, [open]);
+    return (
+        <div
+            className={`list-drawer ${open ? "open" : ""}`}
+            onTransitionEnd={(e) => {
+                if (e.target === e.currentTarget && !open) setClosing(false);
+            }}
+        >
+            <div className="list-drawer-inner">{(open || closing) && value && <ListItems name={name} value={value} />}</div>
+        </div>
+    );
+};

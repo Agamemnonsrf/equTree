@@ -83,6 +83,17 @@ describe("list cards", () => {
         expect(r.root.error).toBe("x is a list: write x_n to use its items one by one");
     });
 
+    test("a whole list where one number is meant says how to read an item", () => {
+        const y = {
+            latex: "a+a^4+z",
+            list: { index: "z", mode: "rule" },
+            children: { a: { latex: "2", list: { index: "i", mode: "rule" } } },
+        };
+        expect(resultsOf({ latex: "y_1", children: { y } }).y.error).toBe("a is a list: write a_z for its item z");
+        const plain = resultsOf({ latex: "a^4", children: { a: squares } });
+        expect(plain.root.error).toMatch(/^a is a list: write a_1/);
+    });
+
     test("going past the end says where the list runs", () => {
         const x = { list: { index: "i", from: 1, mode: "values", text: "1 2 3" } };
         const r = resultsOf({ latex: "\\sum_{i=1}^{4}x_i", children: { x } });

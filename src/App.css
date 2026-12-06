@@ -3589,3 +3589,47 @@ button.list-item-more {
 button.list-item-more:hover {
     color: var(--text);
 }
+
+/* the items box slides open: its row grows from 0fr to 1fr */
+.list-drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 170ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 120ms var(--ease);
+}
+
+.list-drawer.open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.list-drawer-inner {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.list-drawer .list-items {
+    transform: translateY(-8px);
+    transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.list-drawer.open .list-items {
+    transform: none;
+    animation: list-drop 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes list-drop {
+    from {
+        transform: translateY(-8px);
+    }
+}
+
+.list-toggle-arrow {
+    display: inline-block;
+    margin-left: 4px;
+    transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.list-toggle[aria-expanded="true"] .list-toggle-arrow {
+    transform: rotate(180deg);
+}

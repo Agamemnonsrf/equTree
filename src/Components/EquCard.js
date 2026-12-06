@@ -6,7 +6,7 @@ import { variableAt, variablesIn } from "../lib/mathHover";
 import { Icon } from "./Icons";
 import { InlineRename } from "./InlineRename";
 import { DEFAULT_LIST } from "../lib/lists";
-import { ListItems, ListName, ListSettings, ListValuesField, listFromHint } from "./ListControls";
+import { ListDrawer, ListName, ListSettings, ListValuesField, listFromHint } from "./ListControls";
 import { ResizeHandle } from "./ResizeHandle";
 import { VarPopup, nameError } from "./VarPopup";
 
@@ -307,7 +307,7 @@ const EquCardView = ({
                         {result.list.rule
                             ? "Items"
                             : `${result.list.count.toLocaleString("en")} ${result.list.count === 1 ? "item" : "items"}`}
-                        {showItems ? " ▴" : " ▾"}
+                        <span className="list-toggle-arrow">▾</span>
                     </button>
                 </>
             );
@@ -441,9 +441,7 @@ const EquCardView = ({
                     )}
 
                     <div className="result">{renderResult()}</div>
-                    {showItems && result.list && result.value && (
-                        <ListItems name={label} value={result.value} />
-                    )}
+                    {result.list && <ListDrawer open={showItems} name={label} value={result.value} />}
 
                     {!locked && result.missing && result.missing.length > 0 && (
                         <div className="missing no-drag">

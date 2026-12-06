@@ -211,7 +211,9 @@ const notAList = (value, body, scope, variable) => {
     if (!isList(value)) return value;
     const symbol = body.filter((n) => n.isSymbolNode && isList(scope.get(n.name)))[0];
     const name = symbol ? symbol.name : "That";
-    throw new Error(`${name} is a list: write ${name}_${variable} to use its items one by one`);
+    const error = new Error(`${name} is a list: write ${name}_${variable} to use its items one by one`);
+    error.aboutLists = true;
+    throw error;
 };
 const calcSeries = (combine) => ([body, variable, from, to], _, scope) => {
     const bind = contextOf(scope).bind(variable.name, body);
@@ -317,6 +319,30 @@ const parseCard = (node) => {
     return parseEquation(node.latex, list && list.mode !== "values" ? list.index : null);
 };
 
+// The variables an equation uses as they are, not as x_i (listItem(x, i)).
+const bareSymbols = (root) => {
+    const bare = new Set();
+    root.traverse((node, path, parent) => {
+        if (!node.isSymbolNode || path === "fn") return;
+        if (parent && parent.isFunctionNode && parent.fn.name === "listItem" && path === "args[0]") return;
+        bare.add(node.name);
+    });
+    return [...bare];
+};
+
+// When an equation fails because it used a whole list where one number was
+// meant (a^4 for a list a), says so instead of mathjs's matrix errors.
+const bareListError = (parsed, scope, ownIndex, err) => {
+    if (err && err.aboutLists) return err;
+    const name = (parsed.bare || []).find((n) => isList(scope[n]));
+    if (!name) return null;
+    return new Error(
+        ownIndex
+            ? `${name} is a list: write ${name}_${ownIndex} for its item ${ownIndex}`
+            : `${name} is a list: write ${name}_1, or ${name}_n inside a Σ, to use its items`
+    );
+};
+
 // A rule list: its equation, evaluated for an index when that item is read.
 // The first item it can work out is tried now, so a rule that can't work at
 // all (like 1/0) shows its error on the card.
@@ -324,9 +350,14 @@ const computeList = (node, parsed, scope) => {
     const list = listOf(node);
     const rule = new RuleList((k) => {
         scope[list.index] = k;
-        const value = parsed.compiled.evaluate(scope);
+        let value;
+        try {
+            value = parsed.compiled.evaluate(scope);
+        } catch (err) {
+            throw bareListError(parsed, scope, list.index, err) || err;
+        }
         if (!isUsableValue(value) || isList(value)) {
-            throw new Error(`${node.variable || "Item"}_${k} isn't a number`);
+            throw bareListError(parsed, scope, list.index) || new Error(`${node.variable || "Item"}_${k} isn't a number`);
         }
         return value;
     });
@@ -348,8 +379,14 @@ const valuesList = (node) => {
     if (values.length === 0) return { empty: true };
     return { value: makeList(values, list.from) };
 };
-const computeCard = (node, parsed, scope) =>
-    listOf(node) ? computeList(node, parsed, scope) : parsed.compiled.evaluate(scope);
+const computeCard = (node, parsed, scope) => {
+    if (listOf(node)) return computeList(node, parsed, scope);
+    try {
+        return parsed.compiled.evaluate(scope);
+    } catch (err) {
+        throw bareListError(parsed, scope, null, err) || err;
+    }
+};
 
 const displayOf = (value) =>
     value instanceof RuleList
@@ -421,6 +458,7 @@ export const parseEquation = (latex, ownIndex = null) => {
                 symbols,
                 bound,
                 listHints: indexed.hints,
+                bare: bareSymbols(node),
                 compiled: cleanRounding(node).compile(),
             };
         } catch (err) {
