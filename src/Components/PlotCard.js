@@ -11,6 +11,8 @@ import { ResizeHandle } from "./ResizeHandle";
 const PAD = { left: 66, right: 16, top: 12, bottom: 42 };
 const WHEEL_ZOOM = 0.0015;
 const ZOOM_STEP = 1.4;
+const COARSE_BUDGET = 30;
+const SETTLE_MS = 180;
 const stopPropagation = (e) => e.stopPropagation();
 const colorVar = (index) => `var(--series-${(index % 5) + 1})`;
 
@@ -208,11 +210,22 @@ const PlotCardView = ({
     // `signature` changes whenever an equation the plot depends on does, so
     // nothing is resampled while cards are merely moved.
     const settingsKey = JSON.stringify([plot.xId, plot.series, plot.extra, plot.overrides]);
+    // Heavy plots are first drawn with fewer points (about 30 ms of work), so
+    // panning, zooming and sliders stay smooth; once nothing has changed for
+    // a moment, they're drawn in full.
+    const drawKey = JSON.stringify([signature, plot.targetId, settingsKey, targetLabel, visibleX, samples]);
+    const [fullKey, setFullKey] = React.useState(null);
+    const budget = fullKey === drawKey ? Infinity : COARSE_BUDGET;
     const model = React.useMemo(
-        () => buildPlot(actions.getDoc(), plot, targetLabel, visibleX, samples),
+        () => buildPlot(actions.getDoc(), plot, targetLabel, visibleX, samples, budget),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [signature, plot.targetId, settingsKey, targetLabel, visibleX && visibleX[0], visibleX && visibleX[1], samples, actions]
+        [drawKey, budget, actions]
     );
+    React.useEffect(() => {
+        if (!model.coarse) return undefined;
+        const timer = setTimeout(() => setFullKey(drawKey), SETTLE_MS);
+        return () => clearTimeout(timer);
+    }, [model.coarse, drawKey]);
     const domain = view || model.autoView;
 
     const width = Math.max(10, chart.w);

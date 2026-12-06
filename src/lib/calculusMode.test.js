@@ -1,4 +1,5 @@
 import { evaluateAll, evaluateSubtree, parseEquation, setCalculusMode } from "./evaluate";
+import { buildPlot } from "./plot";
 import { latexToMath } from "./latex";
 
 // Builds a state from a compact description:
@@ -221,5 +222,31 @@ describe("exact derivatives of any order", () => {
         };
         const results = evaluateAll({ trees: [{ id: "t", rootId: "r" }], nodes });
         expect(results.r.value).toBeCloseTo(Math.cos(10), 10);
+    });
+
+    test("plotting a Taylor series reuses the coefficients, and stays right", () => {
+        const nodes = {
+            r: { id: "r", parent: null, variable: null, latex: "\\sum_{n=0}^{z}c_n\\left(x-a\\right)^n", children: ["x", "z", "a"], links: [{ id: "c", variable: "c" }] },
+            x: { id: "x", parent: "r", variable: "x", latex: "4", children: [] },
+            z: { id: "z", parent: "r", variable: "z", latex: "30", children: [] },
+            a: { id: "a", parent: "r", variable: "a", latex: "1", children: [] },
+            c: {
+                id: "c", parent: null, variable: "c", children: ["f"], links: [{ id: "a", variable: "a" }],
+                latex: "\\frac{\\frac{\\partial^nf}{\\partial x^n}\\left(a\\right)}{n!}",
+                list: { index: "n", from: 0, end: 99, mode: "rule" },
+            },
+            f: { id: "f", parent: "c", variable: "f", latex: "\\cos\\left(x\\right)", children: [], links: [{ id: "x", variable: "x" }] },
+        };
+        [0, 2, 3].forEach((x) => expect(evaluateSubtree(nodes, "r", { x }).r).toBeCloseTo(Math.cos(x), 8));
+        // a slider on a changes the coefficients
+        expect(evaluateSubtree(nodes, "r", { x: 2, a: 1.5 }).r).toBeCloseTo(Math.cos(2), 8);
+        const doc = { trees: [{ id: "t", rootId: "r" }], nodes };
+        const plot = { targetId: "r", xId: "x", series: ["r"], extra: [], overrides: {}, view: null };
+        const coarse = buildPlot(doc, plot, "T", [-2, 4], 600, 0);
+        expect(coarse.coarse).toBe(true);
+        expect(coarse.lines[0].xs.length).toBeLessThan(100);
+        const full = buildPlot(doc, plot, "T", [-2, 4], 600);
+        expect(full.coarse).toBe(false);
+        expect(full.lines[0].xs.length).toBeGreaterThan(590);
     });
 });

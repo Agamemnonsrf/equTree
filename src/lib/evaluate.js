@@ -1233,6 +1233,89 @@ export const toReal = (value) => {
     return null;
 };
 
+// ---- reusing values while plotting ----
+// A plot evaluates the same cards hundreds of times with a few cards pinned.
+// A card's value can only change with the pinned cards it really reads, so
+// it's kept, keyed by those. "Really reads" leaves out what calculus varies
+// itself: dⁿf/dxⁿ(a), ∫…dx and Σ over n set x (or n) themselves, so a list
+// of Taylor coefficients doesn't change as the plot moves the card x.
+
+// Calculus that sets its variable itself (a derivative without a point is
+// taken where x is now, so it does read the card x).
+const setsItsVariable = (node) =>
+    node.fn.name !== "calcDerivative" || node.args.length >= 4;
+
+const readsCache = new WeakMap();
+// The cards whose values `id`'s value depends on, or null when that can't be
+// narrowed (rate cards, which are solved as a system, and the cards above them).
+const cardsRead = (nodes, id) => {
+    if (!readsCache.has(nodes)) readsCache.set(nodes, new Map());
+    const cache = readsCache.get(nodes);
+    const key = `${calculusMode ? "∂" : ""}${id}`;
+    if (cache.has(key)) return cache.get(key);
+    cache.set(key, null); // guards cycles
+    const node = nodes[id];
+    const parsed = parseCard(node);
+    let result;
+    if (rateOf(node)) {
+        result = null;
+    } else if (!parsed.node || (listOf(node) && listOf(node).mode === "values")) {
+        // no tree to look into: everything it depends on
+        result = dependencyIds(nodes, id).slice(1);
+        if (result.some((d) => rateOf(nodes[d]))) result = null;
+    } else {
+        const byName = inputsByName(inputsOf(nodes, node));
+        const read = new Set();
+        let narrowable = true;
+        // everything `start` depends on, except cards named one of `skip`
+        const reach = (start, skip) => {
+            const queue = [start];
+            while (queue.length && narrowable) {
+                const next = queue.shift();
+                if (read.has(next) || (next !== start && skip.has(nodes[next].variable))) continue;
+                if (rateOf(nodes[next])) {
+                    narrowable = false;
+                    return;
+                }
+                read.add(next);
+                inputsOf(nodes, nodes[next]).forEach((input) => !skip.has(input.variable) && queue.push(input.id));
+            }
+        };
+        const walk = (tree, locals, skip) => {
+            if (tree.isFunctionNode && tree.fn.isSymbolNode && CALCULUS_FUNCTIONS.has(tree.fn.name)) {
+                const [body, variable, ...rest] = tree.args;
+                const inner = new Set(skip);
+                if (setsItsVariable(tree)) inner.add(variable.name);
+                walk(body, new Set([...locals, variable.name]), inner);
+                rest.forEach((arg) => walk(arg, locals, skip));
+                return;
+            }
+            if (tree.isSymbolNode) {
+                if (locals.has(tree.name)) return;
+                const found = lookup(byName, tree.name);
+                if (found) reach(found.id, skip);
+                return;
+            }
+            tree.forEach((child, path) => {
+                if (!(tree.isFunctionNode && path === "fn")) walk(child, locals, skip);
+            });
+        };
+        const list = listOf(node);
+        walk(parsed.node, new Set(list ? [list.index] : []), new Set());
+        result = narrowable ? [...read] : null;
+    }
+    cache.set(key, result);
+    return result;
+};
+
+const keptValues = new WeakMap();
+const keptValueKey = (nodes, id, overrides) => {
+    const read = cardsRead(nodes, id);
+    if (!read) return null;
+    const pinned = read.filter((r) => r in overrides).map((r) => [r, overrides[r]]);
+    return `${calculusMode ? "∂" : ""}${id}|${JSON.stringify(pinned)}`;
+};
+
 /**
  * Evaluates the cards `rootId` depends on, with the cards in `overrides`
  * pinned to fixed values instead of their own equations. Used to sweep a
@@ -1251,6 +1334,18 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
         if (rateOf(node)) return (values[id] = rateOutcome(nodes, id, overrides).value);
         const parsed = parseCard(node);
         if (parsed.empty || parsed.error) return undefined;
+
+        if (!keptValues.has(nodes)) keptValues.set(nodes, new Map());
+        const kept = keptValues.get(nodes);
+        const key = keptValueKey(nodes, id, overrides);
+        if (key !== null && kept.has(key)) return (values[id] = kept.get(key));
+        const keep = (value) => {
+            if (key !== null) {
+                if (kept.size > 20000) kept.clear();
+                kept.set(key, value);
+            }
+            return value;
+        };
 
         const byName = inputsByName(inputsOf(nodes, node));
         const scope = {};
@@ -1274,7 +1369,7 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
             const value = computeCard(node, parsed, scope);
             if (isUsableValue(value)) values[id] = value;
         } catch (err) {}
-        return values[id];
+        return keep(values[id]);
     };
 
     visit(rootId);

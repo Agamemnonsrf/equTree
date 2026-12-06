@@ -95,11 +95,30 @@ export const sliderRange = (base, value) => {
 // spread from the left edge of the view: panning then keeps sampling the
 // same points, so sharp dips and peaks keep their shape instead of jumping
 // around as the samples slide over them.
-const sample = (from, to, samples, valuesAtX) => {
+//
+// With a time `budget` (ms), a few points are timed first; when all of them
+// would take longer, every k-th point of the grid is drawn instead
+// (`coarse`), so dragging and zooming stay smooth, and the plot is drawn in
+// full once things settle.
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+const PROBES = 6;
+const MIN_COARSE = 60;
+const sample = (from, to, samples, valuesAtX, budget = Infinity) => {
     const xs = [];
     const columns = [];
-    const step = (to - from) / Math.max(1, samples - 1);
-    if (!(step > 0)) return { xs, columns };
+    let step = (to - from) / Math.max(1, samples - 1);
+    if (!(step > 0)) return { xs, columns, coarse: false };
+    let coarse = false;
+    if (budget < Infinity && samples > MIN_COARSE) {
+        const started = now();
+        for (let p = 0; p < PROBES; p++) valuesAtX(Math.round((from + ((to - from) * (p + 0.5)) / PROBES) / step) * step);
+        const each = (now() - started) / PROBES;
+        const affordable = Math.max(MIN_COARSE, Math.floor(budget / Math.max(each, 1e-6)));
+        if (affordable < samples) {
+            step *= Math.ceil(samples / affordable);
+            coarse = true;
+        }
+    }
     const first = Math.floor(from / step);
     const last = Math.ceil(to / step);
     for (let k = first; k <= last; k++) {
@@ -107,7 +126,7 @@ const sample = (from, to, samples, valuesAtX) => {
         xs.push(x);
         columns.push(valuesAtX(x));
     }
-    return { xs, columns };
+    return { xs, columns, coarse };
 };
 
 /**
@@ -164,7 +183,7 @@ const noTarget = { message: "This equation was deleted", lines: [] };
  * are listed with `uses: false`. `visibleX` ([x0, x1]) is the part of the
  * x-axis on screen, so only that is sampled, at `samples` points per line.
  */
-export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAMPLES) => {
+export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAMPLES, budget = Infinity) => {
     const { nodes } = doc;
     const target = plot.targetId;
     if (!nodes[target]) return noTarget;
@@ -265,8 +284,12 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
         ? [timed.start, timed.start + (Math.abs((currentX || 0) - timed.start) > 1e-9 ? niceCeil(Math.abs(currentX - timed.start) * 1.25) : 10)]
         : [-half, half];
     const [from, to] = visibleX || autoX;
-    const { xs, columns } = sample(from, to, ids.length ? samples : 2, (x) =>
-        valuesWith(nodes, ids, { ...overrides, [xId]: x })
+    const { xs, columns, coarse } = sample(
+        from,
+        to,
+        ids.length ? samples : 2,
+        (x) => valuesWith(nodes, ids, { ...overrides, [xId]: x }),
+        budget
     );
     const lines = shown.map((o, k) => ({ ...o, xs, ys: columns.map((column) => column[k]) }));
     const allYs = lines.flatMap((line) => line.ys);
@@ -278,6 +301,7 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
         options,
         lines,
         sliders,
+        coarse,
         current: { x: currentX, ys: valuesWith(nodes, ids, overrides) },
         autoView: { x0: autoX[0], x1: autoX[1], ...(([y0, y1]) => ({ y0, y1 }))(robustRange(allYs)) },
         message:
