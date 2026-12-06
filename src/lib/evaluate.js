@@ -389,6 +389,8 @@ const bareListError = (parsed, scope, ownIndex, err) => {
 // all (like 1/0) shows its error on the card.
 const computeList = (node, parsed, scope) => {
     const list = listOf(node);
+    const problem = list.end !== null && list.end < list.from ? "The list ends before it starts" : null;
+    if (problem) throw new Error(problem);
     const rule = new RuleList((k) => {
         scope[list.index] = k;
         let value;
@@ -401,9 +403,9 @@ const computeList = (node, parsed, scope) => {
             throw bareListError(parsed, scope, list.index) || new Error(`${node.variable || "Item"}_${k} isn't a number`);
         }
         return value;
-    });
+    }, { from: list.from, end: list.end, name: node.variable || "The list", index: list.index });
     let firstError = null;
-    for (let k = 1; k <= 3; k++) {
+    for (let k = list.from; k <= Math.min(list.from + 2, list.end === null ? Infinity : list.end); k++) {
         try {
             rule.item(k);
             return rule;
@@ -450,7 +452,9 @@ const displayOf = (value) =>
 // never counts as the same result as before.
 let ruleSerial = 0;
 const listInfo = (value) => {
-    if (value instanceof RuleList) return { list: { rule: true }, listSig: `rule${++ruleSerial}` };
+    if (value instanceof RuleList) {
+        return { list: { rule: true, from: value.from, end: value.end }, listSig: `rule${++ruleSerial}` };
+    }
     if (isList(value)) {
         return { list: { from: listFrom(value), count: value.length }, listSig: value.map(formatValue).join(",") };
     }

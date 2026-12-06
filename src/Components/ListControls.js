@@ -1,6 +1,6 @@
 import React from "react";
 import { formatValue } from "../lib/evaluate";
-import { DEFAULT_LIST, RuleList, normalizeList } from "../lib/lists";
+import { DEFAULT_LIST, RuleList, normalizeList, rangeText } from "../lib/lists";
 
 // The settings row of a list card (see lib/lists.js). A rule list has only
 // its index, the letter its rule is written in: it has no length, since each
@@ -46,64 +46,71 @@ export const ListName = ({ label, list }) => (
     </>
 );
 
+const parseEnd = (text) => {
+    const t = text.trim().toLowerCase();
+    if (t === "" || t === "∞" || t === "inf" || t === "infty" || t === "infinity") return null;
+    return parseWhole(text);
+};
+const parseEndOrBad = (text) => {
+    const end = parseEnd(text);
+    return end === null && parseWhole(text) === null && !/^\s*(∞|inf|infty|infinity)?\s*$/i.test(text) ? undefined : end;
+};
+
+// Reads like the maths: x_i for i = 1 … ∞. The letter, the start and (for a
+// rule) the end can be changed in place; an empty end, ∞ or "inf" means the
+// list goes on forever.
 export const ListSettings = ({ node, locked, count, actions }) => {
     const list = normalizeList(node.list);
     const set = (changes) => actions.setList(node.id, changes);
     const name = node.variable || "x";
     const values = list.mode === "values";
-    const sub = (text) => (
-        <>
-            {name}
-            <sub>{text}</sub>
-        </>
-    );
+    const last = values ? (count ? list.from + count - 1 : "?") : list.end;
 
     if (locked) {
         return (
             <div className="list-settings list-settings-locked">
-                {values ? (
-                    <>
-                        {sub(list.from)} … {sub(list.from + Math.max(count || 0, 1) - 1)}
-                    </>
-                ) : (
-                    <>
-                        {sub(list.index)} for any {list.index}
-                    </>
-                )}
+                {name}
+                <sub>{list.index}</sub> for {list.index} = {rangeText(list.from, last)}
             </div>
         );
     }
     return (
         <div className="list-settings no-drag">
             <div className="list-range">
+                <span className="list-name">{name}</span>
+                <sub>
+                    <SettingField
+                        value={list.index}
+                        parse={parseIndex}
+                        onChange={(index) => set({ index })}
+                        label={`The letter for the item's number (${name}_${list.index})`}
+                        width="2em"
+                    />
+                </sub>
+                <span>for {list.index} =</span>
+                <SettingField
+                    value={list.from}
+                    parse={parseWhole}
+                    onChange={(from) => set({ from })}
+                    label="The first item's number"
+                    width="2.6em"
+                />
+                <span>…</span>
                 {values ? (
-                    <>
-                        <span>first is</span>
-                        <span className="list-name">{name}</span>
-                        <sub>
-                            <SettingField
-                                value={list.from}
-                                parse={parseWhole}
-                                onChange={(from) => set({ from })}
-                                label="The number of the first value"
-                                width="2.6em"
-                            />
-                        </sub>
-                    </>
+                    <span className="list-count" title="Typed lists end with their last value">
+                        {last}
+                    </span>
                 ) : (
-                    <>
-                        <span className="list-name">{name}</span>
-                        <sub>
-                            <SettingField
-                                value={list.index}
-                                parse={parseIndex}
-                                onChange={(index) => set({ index })}
-                                label={`The letter the rule below uses for the item's number (${name}_${list.index})`}
-                                width="2em"
-                            />
-                        </sub>
-                        <span>=</span>
-                    </>
+                    <SettingField
+                        value={list.end === null ? "∞" : list.end}
+                        parse={(text) => {
+                            const end = parseEndOrBad(text);
+                            return end === undefined ? null : end === null ? "∞" : end;
+                        }}
+                        onChange={(end) => set({ end: end === "∞" ? null : end })}
+                        label="The last item's number: leave it at ∞ for a list that goes on forever"
+                        width="2.6em"
+                    />
                 )}
             </div>
             <div className="list-mode" role="group" aria-label="Where the items come from">
@@ -184,7 +191,8 @@ export const ListItems = ({ name, value }) => {
     const [ruleCount, setRuleCount] = React.useState(RULE_PAGE);
     if (value instanceof RuleList) {
         const rows = [];
-        for (let k = 1; k <= ruleCount; k++) {
+        const last = value.end === null ? value.from + ruleCount - 1 : Math.min(value.end, value.from + ruleCount - 1);
+        for (let k = value.from; k <= last; k++) {
             let shown;
             let title;
             try {
@@ -202,9 +210,11 @@ export const ListItems = ({ name, value }) => {
         return (
             <ScrollBox>
                 {rows}
-                <button className="list-item list-item-more" onClick={() => setRuleCount((n) => n + RULE_PAGE)}>
-                    Show more
-                </button>
+                {(value.end === null || last < value.end) && (
+                    <button className="list-item list-item-more" onClick={() => setRuleCount((n) => n + RULE_PAGE)}>
+                        {value.end === null ? "Show more (it goes on forever)" : "Show more"}
+                    </button>
+                )}
             </ScrollBox>
         );
     }

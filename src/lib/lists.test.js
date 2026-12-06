@@ -27,7 +27,7 @@ describe("list cards", () => {
     test("a rule list works out whichever item is read", () => {
         const r = resultsOf({ latex: "x_3+x_{1000}", children: { x: squares } });
         expect(r.x.display).toBe("[1, 4, 9, …]");
-        expect(r.x.list).toEqual({ rule: true });
+        expect(r.x.list).toEqual({ rule: true, from: 1, end: null });
         expect(r.root.value).toBe(1000009);
         expect(r.root.ok).toBe(true);
     });
@@ -43,9 +43,25 @@ describe("list cards", () => {
         expect(r.root.value).toBe(9999);
     });
 
-    test("a rule list has items 0 and below too", () => {
-        const x = { latex: "2i", list: { index: "i", mode: "rule" } };
+    test("a rule list starts where it's set to, and can end", () => {
+        const x = { latex: "2i", list: { index: "i", from: -1, mode: "rule" } };
         expect(resultsOf({ latex: "\\sum_{i=-1}^{9}x_i", children: { x } }).root.value).toBe(88);
+        const finite = { latex: "i^2", list: { index: "i", from: 1, end: 100, mode: "rule" } };
+        const r = resultsOf({ latex: "\\sum_{i=1}^{101}x_i", children: { x: finite } });
+        expect(r.x.display).toBe("[1, 4, 9, …, 10000]");
+        expect(r.x.list).toEqual({ rule: true, from: 1, end: 100 });
+        expect(r.root.error).toBe("x has no item 101: it runs for i = 1 … 100");
+        const short = { latex: "i", list: { index: "i", from: 0, end: 3, mode: "rule" } };
+        expect(resultsOf({ latex: "x_0", children: { x: short } }).x.display).toBe("[0, 1, 2, 3]");
+        const backwards = { latex: "i", list: { index: "i", from: 5, end: 3, mode: "rule" } };
+        expect(resultsOf({ latex: "x_5", children: { x: backwards } }).x.error).toMatch(/ends before it starts/);
+    });
+
+    test("Σ to ∞ runs over an endless list", () => {
+        const x = { latex: "\\frac{1}{i^2}", list: { index: "i", mode: "rule" } };
+        const r = resultsOf({ latex: "\\sum_{i=1}^{\\infty}x_i", children: { x } });
+        expect(r.root.value).toBeCloseTo(Math.PI ** 2 / 6, 6);
+        expect(r.x.list).toEqual({ rule: true, from: 1, end: null });
     });
 
     test("a values list can start at 0", () => {

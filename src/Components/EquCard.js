@@ -305,7 +305,9 @@ const EquCardView = ({
                         onClick={() => setShowItems((open) => !open)}
                     >
                         {result.list.rule
-                            ? "Items"
+                            ? result.list.end === null
+                                ? "∞ items"
+                                : `${(result.list.end - result.list.from + 1).toLocaleString("en")} items`
                             : `${result.list.count.toLocaleString("en")} ${result.list.count === 1 ? "item" : "items"}`}
                         <span className="list-toggle-arrow">▾</span>
                     </button>
