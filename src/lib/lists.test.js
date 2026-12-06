@@ -112,8 +112,23 @@ describe("list cards", () => {
     });
 
     test("bad values are reported", () => {
-        const values = { list: { index: "i", from: 1, mode: "values", text: "1, two" } };
-        expect(resultsOf({ latex: "x_1", children: { x: values } }).x.error).toMatch(/two/);
+        const values = { list: { index: "i", from: 1, mode: "values", text: "1, 2+" } };
+        expect(resultsOf({ latex: "x_1", children: { x: values } }).x.error).toMatch(/"2\+" isn't a number/);
+    });
+
+    test("typed values can be expressions and read other cards", () => {
+        const x = {
+            list: { index: "i", from: 1, mode: "values", text: "1, a, b_2, 2a+1" },
+            children: { a: "5", b: { list: { from: 1, mode: "values", text: "7 8" } } },
+        };
+        const r = resultsOf({ latex: "x_4", children: { x } });
+        expect(r.x.display).toBe("[1, 5, 8, 11]");
+        expect(r.x.ok).toBe(true);
+        expect(r.root.value).toBe(11);
+        const missing = resultsOf({ latex: "x_1", children: { x: { list: { mode: "values", text: "c" } } } });
+        expect(missing.x.missing).toEqual(["c"]);
+        const whole = resultsOf({ latex: "x_1", children: { x: { list: { mode: "values", text: "b" }, children: { b: squares } } } });
+        expect(whole.x.error).toMatch(/^b is a list/);
     });
 
     test("evaluateSubtree computes lists too, for plots", () => {

@@ -137,7 +137,7 @@ export const ListValuesField = ({ node, locked, actions }) => {
             readOnly={locked}
             rows={3}
             spellCheck={false}
-            placeholder="Type or paste numbers: 3, 1.5, 7 …"
+            placeholder="Numbers or expressions: 3, 1.5, a_2, 2pi …"
             aria-label="The list's values"
             onChange={(e) => actions.setList(node.id, { text: e.target.value })}
         />

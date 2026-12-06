@@ -2,7 +2,7 @@ import { create, all } from "mathjs";
 import { latexToMath } from "./latex";
 import { inputsOf } from "./tree";
 import { derivative, integrate, limit, product, sum } from "./calculus";
-import { formatList, isList, listFrom, listItem, makeList, normalizeList, parseListText, previewRule, RuleList } from "./lists";
+import { formatList, isList, listFrom, listItem, makeList, normalizeList, previewRule, RuleList, splitListText } from "./lists";
 
 const math = create(all);
 
@@ -316,7 +316,48 @@ const inputValue = (found, value) =>
 const listOf = (node) => (node.list ? normalizeList(node.list) : null);
 const parseCard = (node) => {
     const list = listOf(node);
-    return parseEquation(node.latex, list && list.mode !== "values" ? list.index : null);
+    if (list && list.mode === "values") return parseValues(list.text);
+    return parseEquation(node.latex, list ? list.index : null);
+};
+
+// The items of a values list, each a number or an expression (a_2, 2pi).
+const valuesCache = new Map();
+const parseValues = (text) => {
+    const key = text || "";
+    if (valuesCache.has(key)) return valuesCache.get(key);
+    const tokens = splitListText(text);
+    let parsed;
+    if (tokens.length === 0) {
+        parsed = { empty: true, symbols: [], bound: [], listHints: {} };
+    } else {
+        const symbols = new Set();
+        const bare = new Set();
+        const items = [];
+        let error = null;
+        for (const token of tokens) {
+            const number = Number(token);
+            if (Number.isFinite(number)) {
+                items.push({ number });
+                continue;
+            }
+            try {
+                const { node } = indexLists(toImplicitMultiplication(math.parse(token)), null);
+                if (node.filter((n) => n.isAssignmentNode || n.isFunctionAssignmentNode).length > 0) throw new Error();
+                collectSymbols(node).symbols.forEach((name) => symbols.add(name));
+                bareSymbols(node).forEach((name) => bare.add(name));
+                items.push({ compiled: cleanRounding(node).compile() });
+            } catch (err) {
+                error = `"${token}" isn't a number`;
+                break;
+            }
+        }
+        parsed = error
+            ? { error, symbols: [], bound: [], listHints: {} }
+            : { items, symbols: [...symbols], bare: [...bare], bound: [], listHints: {} };
+    }
+    if (valuesCache.size > 200) valuesCache.clear();
+    valuesCache.set(key, parsed);
+    return parsed;
 };
 
 // The variables an equation uses as they are, not as x_i (listItem(x, i)).
@@ -372,14 +413,25 @@ const computeList = (node, parsed, scope) => {
     }
     throw firstError;
 };
-const valuesList = (node) => {
+const computeValues = (node, parsed, scope) => {
     const list = listOf(node);
-    const { values, error } = parseListText(list.text);
-    if (error) return { error };
-    if (values.length === 0) return { empty: true };
-    return { value: makeList(values, list.from) };
+    const values = parsed.items.map((item, k) => {
+        if (item.compiled === undefined) return item.number;
+        let value;
+        try {
+            value = item.compiled.evaluate(scope);
+        } catch (err) {
+            throw bareListError(parsed, scope, null, err) || err;
+        }
+        if (!isUsableValue(value) || isList(value)) {
+            throw bareListError(parsed, scope) || new Error(`${node.variable || "Item"}_${list.from + k} isn't a number`);
+        }
+        return value;
+    });
+    return makeList(values, list.from);
 };
 const computeCard = (node, parsed, scope) => {
+    if (parsed.items) return computeValues(node, parsed, scope);
     if (listOf(node)) return computeList(node, parsed, scope);
     try {
         return parsed.compiled.evaluate(scope);
@@ -530,7 +582,7 @@ export const evaluateAll = (state) => {
         const byName = inputsByName(inputs);
         const list = listOf(node);
         const valuesMode = list && list.mode === "values";
-        const parsed = valuesMode ? { symbols: [], bound: [], listHints: {} } : parseCard(node);
+        const parsed = parseCard(node);
         // a variable is used if the equation reads it (x_3 reads a list x),
         // or calculus varies it
         const used = new Set([...parsed.symbols, ...(parsed.bound || [])]);
@@ -538,7 +590,7 @@ export const evaluateAll = (state) => {
             const found = !byName.has(name) && lookup(byName, name);
             if (found) used.add(found.base);
         });
-        const readable = valuesMode || (!parsed.empty && !parsed.error);
+        const readable = !parsed.empty && !parsed.error;
         const strayLinks = [];
 
         inputs.forEach((input) => {
@@ -558,14 +610,8 @@ export const evaluateAll = (state) => {
             return result;
         };
 
-        if (valuesMode) {
-            const values = valuesList(node);
-            if (values.empty) return finish({ kind: "empty", error: "Type or paste the values" });
-            if (values.error) return finish({ kind: "parse", error: values.error });
-            return finish({ value: values.value, display: displayOf(values.value), ...listInfo(values.value) });
-        }
         if (parsed.empty) {
-            return finish({ kind: "empty", error: "Type an equation" });
+            return finish({ kind: "empty", error: valuesMode ? "Type or paste the values" : "Type an equation" });
         }
         if (parsed.error) {
             return finish({ kind: "parse", error: parsed.error });
@@ -669,8 +715,6 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
         values[id] = undefined;
 
         const node = nodes[id];
-        const list = listOf(node);
-        if (list && list.mode === "values") return (values[id] = valuesList(node).value);
         const parsed = parseCard(node);
         if (parsed.empty || parsed.error) return undefined;
 

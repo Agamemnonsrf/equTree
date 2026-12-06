@@ -37,12 +37,23 @@ export class RuleList {
     }
 }
 
-// Numbers typed or pasted into a values list: separated by commas, spaces,
-// semicolons, tabs or new lines.
+// The items typed or pasted into a values list: separated by commas,
+// semicolons, tabs or new lines, or by spaces between plain numbers (as
+// pasted from a row of a spreadsheet). An item can be a number or an
+// expression like a_2, 2pi or sqrt(2).
+export const splitListText = (text) =>
+    String(text || "")
+        .split(/[,;\t\n\r]+/)
+        .map((piece) => piece.trim())
+        .filter(Boolean)
+        .flatMap((piece) => {
+            const parts = piece.split(/\s+/);
+            return parts.length > 1 && parts.every((part) => Number.isFinite(Number(part))) ? parts : [piece];
+        });
+
+// Only the plain numbers of a values list (see evaluate.js for the rest).
 export const parseListText = (text) => {
-    const tokens = String(text || "")
-        .split(/[\s,;]+/)
-        .filter(Boolean);
+    const tokens = splitListText(text);
     const values = [];
     for (const token of tokens) {
         const number = Number(token);
