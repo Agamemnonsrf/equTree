@@ -1,4 +1,4 @@
-import { evaluateSubtree, toReal } from "./evaluate";
+import { evaluateSubtree, rateSystem, toReal } from "./evaluate";
 import { dependencyIds, dependsOn, inputsOf, nodeLabel } from "./tree";
 
 // A plot graphs an equation against one of its inputs, like a graphing
@@ -110,6 +110,50 @@ const sample = (from, to, samples, valuesAtX) => {
     return { xs, columns };
 };
 
+/**
+ * The lines drawn against rate card `xId` as time runs from the system's
+ * start to the time card's value (or its slider): each point is
+ * (x(t), line(t)), so y against x traces the path the system takes.
+ */
+const phasePortrait = (nodes, system, xId, shown, overrides, samples, timeLabel) => {
+    const { timeId, start, time } = system;
+    const phase = { time: timeLabel, from: start, to: null };
+    if (!timeId) return { lines: [], phase, message: `Add a ${time} card to the system to draw its path` };
+    const ids = shown.map((o) => o.id);
+    const T = timeId in overrides ? overrides[timeId] : valueOf(nodes, timeId, overrides);
+    phase.to = T;
+    if (T === null || T === undefined) return { lines: [], phase, message: `${timeLabel} isn't a number` };
+    const at = (t) => {
+        const [x, ...ys] = valuesWith(nodes, [xId, ...ids], { ...overrides, [timeId]: t });
+        return { x, ys };
+    };
+    const now = at(T);
+    if (ids.length === 0) return { lines: [], phase, current: now, message: `Pick a line that changes with ${timeLabel}` };
+    if (T === start) {
+        return { lines: [], phase, current: now, message: `Move ${timeLabel} past ${start} to draw the path` };
+    }
+    const points = [];
+    for (let k = 0; k < samples; k++) points.push(at(start + ((T - start) * k) / (samples - 1)));
+    const xs = points.map((p) => p.x);
+    const lines = shown.map((o, k) => ({
+        ...o,
+        // a point whose x isn't real can't be placed: break the line there
+        xs: xs.map((x) => (x === null ? 0 : x)),
+        ys: points.map((p) => (p.x === null ? null : p.ys[k])),
+    }));
+    const allYs = lines.flatMap((line) => line.ys);
+    const [x0, x1] = robustRange(xs);
+    const [y0, y1] = robustRange(allYs);
+    return {
+        lines,
+        phase,
+        current: now,
+        startPoint: points[0],
+        autoView: { x0, x1, y0, y1 },
+        message: allYs.some((y) => y !== null) ? null : "No real values here",
+    };
+};
+
 const noTarget = { message: "This equation was deleted", lines: [] };
 
 /**
@@ -128,10 +172,18 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
     const closure = dependencyIds(nodes, target);
     const extra = (plot.extra || []).filter((id) => nodes[id] && id !== target);
     const leaves = [...new Set([target, ...extra].flatMap((id) => leafInputs(nodes, id)))];
-    const named = [...new Set([...closure.slice(1), ...extra, ...leaves])];
+    // rate cards the lines are worked out from can be the x-axis too: the
+    // line is then drawn against them as time runs (a phase portrait)
+    const phaseIds = [...new Set([target, ...extra].flatMap((id) => dependencyIds(nodes, id)))].filter(
+        (id) => id !== target && rateSystem(nodes, id)
+    );
+    const named = [...new Set([...closure.slice(1), ...extra, ...leaves, ...phaseIds])];
     const labels = { ...labelsFor(doc, named), [target]: targetLabel };
-    const candidates = leaves.map((id) => ({ id, label: labels[id] }));
-    if (leaves.length === 0) {
+    const candidates = [
+        ...leaves.map((id) => ({ id, label: labels[id] })),
+        ...phaseIds.map((id) => ({ id, label: `${labels[id]} (as ${rateSystem(nodes, id).time} runs)` })),
+    ];
+    if (candidates.length === 0) {
         return {
             candidates,
             lines: [],
@@ -141,8 +193,12 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
                 : `Add a variable to ${targetLabel} to plot it`,
         };
     }
-    const xId = leaves.includes(plot.xId) ? plot.xId : leaves[0];
-    const uses = (id) => id !== xId && dependsOn(nodes, id, xId);
+    const xId = candidates.some((c) => c.id === plot.xId) ? plot.xId : candidates[0].id;
+    const system = phaseIds.includes(xId) ? rateSystem(nodes, xId) : null;
+    const timeId = system && system.timeId;
+    const uses = system
+        ? (id) => id !== xId && id !== timeId && Boolean(timeId) && dependsOn(nodes, id, timeId)
+        : (id) => id !== xId && dependsOn(nodes, id, xId);
 
     // the lines to choose from: the equation, the cards between it and x,
     // and the dropped cards (whether or not they use x, so they can be seen)
@@ -187,9 +243,28 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
     });
 
     const xLabel = labels[xId];
+    if (system) {
+        return {
+            candidates,
+            xId,
+            xLabel,
+            options,
+            sliders,
+            ...phasePortrait(nodes, system, xId, shown, overrides, samples, labels[timeId] || system.time),
+        };
+    }
     const currentX = valueOf(nodes, xId);
     const half = Math.max(10, currentX ? niceCeil(Math.abs(currentX) * 1.5) : 10);
-    const [from, to] = visibleX || [-half, half];
+    // against the time of a system: from where it starts, not from −10
+    // (going back in time, a damped system grows huge and hides the rest)
+    const timed = [target, ...extra]
+        .flatMap((id) => dependencyIds(nodes, id))
+        .map((id) => rateSystem(nodes, id))
+        .find((s) => s && s.timeId === xId);
+    const autoX = timed
+        ? [timed.start, timed.start + (Math.abs((currentX || 0) - timed.start) > 1e-9 ? niceCeil(Math.abs(currentX - timed.start) * 1.25) : 10)]
+        : [-half, half];
+    const [from, to] = visibleX || autoX;
     const { xs, columns } = sample(from, to, ids.length ? samples : 2, (x) =>
         valuesWith(nodes, ids, { ...overrides, [xId]: x })
     );
@@ -204,7 +279,7 @@ export const buildPlot = (doc, plot, targetLabel, visibleX = null, samples = SAM
         lines,
         sliders,
         current: { x: currentX, ys: valuesWith(nodes, ids, overrides) },
-        autoView: { x0: -half, x1: half, ...(([y0, y1]) => ({ y0, y1 }))(robustRange(allYs)) },
+        autoView: { x0: autoX[0], x1: autoX[1], ...(([y0, y1]) => ({ y0, y1 }))(robustRange(allYs)) },
         message:
             lines.length === 0
                 ? `Nothing shown here uses ${xLabel}: pick another x-axis or line`

@@ -1,8 +1,10 @@
 import { create, all } from "mathjs";
 import { latexToMath } from "./latex";
-import { inputsOf } from "./tree";
+import { dependencyIds, inputsOf } from "./tree";
 import { derivative, integrate, limit, product, sum } from "./calculus";
 import * as taylor from "./taylor";
+import { createSolution, OdeError } from "./ode";
+import { normalizeRate } from "./rates";
 import { formatList, isList, listFrom, listItem, makeList, normalizeList, previewRule, RuleList, splitListText } from "./lists";
 
 const math = create(all);
@@ -507,6 +509,7 @@ const listOf = (node) => (node.list ? normalizeList(node.list) : null);
 const parseCard = (node) => {
     const list = listOf(node);
     if (list && list.mode === "values") return parseValues(list.text);
+    if (node.rate) return parseEquation(node.latex, normalizeRate(node.rate).time);
     return parseEquation(node.latex, list ? list.index : null);
 };
 
@@ -776,6 +779,260 @@ const inputsByName = (inputs) => {
  * `unused`/`duplicate` describe a card as its parent's child; `strayLinks`
  * lists the linked cards this card's equation doesn't (or can't) use.
  */
+// ---------- Rate cards: systems of differential equations ----------
+//
+// A rate card (see rates.js) is x defined by dx/dt and x(t0). Rate cards
+// that use each other, directly or through ordinary cards in between, are
+// one system, solved together; everything else they use is a parameter,
+// worked out once, or (if it changes with the system, like z = x + y, or
+// with t) again for every step. The time is the value of the card named t
+// (the time letter) that a card of the system uses. Solutions are kept, so
+// the next point of a plot only steps on from the nearest time solved.
+
+const rateOf = (node) => (node && node.rate ? normalizeRate(node.rate) : null);
+
+// The rate cards and the ordinary cards (`between`) that `id`'s rule reads,
+// looking through ordinary cards to the rate cards behind them.
+const rateReach = (nodes, id) => {
+    const rates = new Set();
+    const between = new Set();
+    const queue = inputsOf(nodes, nodes[id]).map((input) => input.id);
+    while (queue.length) {
+        const next = queue.shift();
+        if (rateOf(nodes[next])) {
+            rates.add(next);
+            continue;
+        }
+        if (between.has(next)) continue;
+        between.add(next);
+        inputsOf(nodes, nodes[next]).forEach((input) => queue.push(input.id));
+    }
+    return { rates, between };
+};
+
+// The system `id` belongs to: every rate card linked to it through rules.
+const systemsCache = new WeakMap();
+export const rateSystem = (nodes, id) => {
+    if (!rateOf(nodes[id])) return null;
+    if (!systemsCache.has(nodes)) systemsCache.set(nodes, new Map());
+    const cache = systemsCache.get(nodes);
+    if (cache.has(id)) return cache.get(id);
+    // rate cards each rate card reads, and the other way round
+    const reads = new Map();
+    Object.values(nodes).forEach((node) => {
+        if (rateOf(node)) reads.set(node.id, rateReach(nodes, node.id));
+    });
+    const members = [id];
+    const seen = new Set(members);
+    for (let k = 0; k < members.length; k++) {
+        const m = members[k];
+        const neighbours = [...reads.get(m).rates];
+        reads.forEach((reach, other) => reach.rates.has(m) && neighbours.push(other));
+        neighbours.forEach((n) => {
+            if (!seen.has(n)) {
+                seen.add(n);
+                members.push(n);
+            }
+        });
+    }
+    members.sort();
+    const between = new Set();
+    members.forEach((m) => reads.get(m).between.forEach((b) => between.add(b)));
+    const first = rateOf(nodes[members[0]]);
+    // the time card: an ordinary card named t that the system reads
+    const timeId = [...between].find((b) => nodes[b].variable === first.time) || null;
+    const system = { members, between: [...between], timeId, time: first.time, start: first.start };
+    members.forEach((m) => cache.set(m, system));
+    return system;
+};
+
+const solutions = new Map();
+
+// The value of rate card `id`, as { value } or { kind, error, missing }.
+const rateOutcome = (nodes, id, overrides = {}) => {
+    const system = rateSystem(nodes, id);
+    const { members, timeId, time, start } = system;
+    const name = (m) => nodes[m].variable || "This";
+    const memberIndex = new Map(members.map((m, i) => [m, i]));
+
+    for (const m of members) {
+        const rate = rateOf(nodes[m]);
+        if (rate.time !== time) {
+            return { kind: "eval", error: `${name(members[0])} and ${name(m)} count time with different letters (${time} and ${rate.time})` };
+        }
+        if (rate.start !== start) {
+            return { kind: "eval", error: `${name(members[0])} and ${name(m)} start at different times (${time} = ${start} and ${rate.start})` };
+        }
+    }
+
+    // cards the system reads that change with it (or with t): worked out
+    // again at every step; the others once
+    const moving = new Set();
+    const changes = (b) => {
+        if (b === timeId) return true;
+        return dependencyIds(nodes, b).some((d) => memberIndex.has(d) || d === timeId);
+    };
+    system.between.forEach((b) => changes(b) && moving.add(b));
+    if (timeId && moving.has(timeId) && dependencyIds(nodes, timeId).some((d) => memberIndex.has(d))) {
+        return { kind: "eval", error: `${time} can't depend on ${members.map(name).join(" or ")}` };
+    }
+    const fixed = {};
+    const fixedValue = (b) => {
+        if (!(b in fixed)) {
+            const value = b in overrides ? overrides[b] : evaluateSubtree(nodes, b, overrides)[b];
+            fixed[b] = value === undefined ? undefined : toReal(value);
+        }
+        return fixed[b];
+    };
+
+    // each member's rule and starting value, with how each symbol is read
+    const prepared = [];
+    for (const m of members) {
+        const card = nodes[m];
+        const rate = rateOf(card);
+        const own = m === id;
+        const parsed = parseCard(card);
+        if (parsed.empty) {
+            return own ? { kind: "empty", error: `Write how fast ${name(m)} changes` } : { kind: "child", error: `Waiting on ${name(m)}` };
+        }
+        if (parsed.error) return own ? { kind: "parse", error: parsed.error } : { kind: "child", error: `Waiting on ${name(m)}` };
+        const initial = parseValues(rate.initial);
+        const byName = inputsByName(inputsOf(nodes, card));
+        const missing = [];
+        const reader = (symbols, forStart) =>
+            symbols.map((symbol) => {
+                if (symbol === time && !forStart) return { time: true };
+                if (symbol === card.variable && !forStart) return { state: memberIndex.get(m) };
+                const found = lookup(byName, symbol);
+                if (!found) {
+                    if (!(CONSTANTS.has(symbol) && symbol !== card.formerIndex)) missing.push(symbol);
+                    return null;
+                }
+                if (memberIndex.has(found.id)) {
+                    if (forStart) return { error: `${name(m)}'s starting value can't use ${symbol}, which changes` };
+                    if (found.item !== undefined) return { error: `${symbol} isn't a list` };
+                    return { state: memberIndex.get(found.id) };
+                }
+                if (moving.has(found.id)) {
+                    if (forStart) return { error: `${name(m)}'s starting value can't use ${symbol}, which changes with ${time}` };
+                    return { moving: found.id, item: found.item, base: found.base };
+                }
+                return { fixed: found.id, item: found.item, base: found.base };
+            });
+        const reads = parsed.symbols.map((symbol, k) => [symbol, reader([symbol], false)[0]]).filter(([, r]) => r);
+        let startReads = [];
+        if (initial.empty) {
+            if (own) return { kind: "empty", error: `Give ${name(m)} a starting value: ${name(m)}(${start}) = ?` };
+            return { kind: "child", error: `Waiting on ${name(m)}` };
+        }
+        if (initial.error || initial.items.length !== 1) {
+            const error = initial.error ? `${name(m)}'s starting value: ${initial.error}` : `${name(m)}'s starting value is one number`;
+            return own ? { kind: "parse", error } : { kind: "child", error: `Waiting on ${name(m)}` };
+        }
+        startReads = initial.symbols.map((symbol) => [symbol, reader([symbol], true)[0]]).filter(([, r]) => r);
+        if (!timeId && own && !missing.includes(time)) missing.push(time);
+        if (missing.length) {
+            if (own) return { kind: "missing", missing, listHints: {}, error: `Needs ${missing.join(", ")}` };
+            if (!missing.every((n) => n === time)) return { kind: "child", error: `Waiting on ${name(m)}` };
+        }
+        const problem = [...reads, ...startReads].find(([, r]) => r.error);
+        if (problem) return { kind: "eval", error: problem[1].error };
+        prepared.push({ m, parsed, initial: initial.items[0], reads, startReads });
+    }
+    if (!timeId) return { kind: "missing", missing: [time], listHints: {}, error: `Needs ${time}` };
+
+    // plain values of the fixed cards (a list's item where it's x_3)
+    const valueOfRead = (r, value) => (r.item === undefined ? value : toReal(listItem(value, r.item, r.base)));
+    try {
+        const scopeFor = (reads, extra) => {
+            const scope = { ...extra };
+            reads.forEach(([symbol, r]) => {
+                if (r.fixed !== undefined) {
+                    const value = fixedValue(r.fixed);
+                    if (value === undefined || value === null) throw new OdeError(`${symbol} isn't a real number`);
+                    scope[symbol] = valueOfRead(r, value);
+                }
+            });
+            return scope;
+        };
+        const T = toReal(timeId in overrides ? overrides[timeId] : evaluateSubtree(nodes, timeId, overrides)[timeId]);
+        if (T === null || T === undefined) return { kind: "child", error: `Waiting on ${time}` };
+
+        const y0 = prepared.map((p) => {
+            const value = p.initial.compiled === undefined ? p.initial.number : toReal(p.initial.compiled.evaluate(scopeFor(p.startReads, {})));
+            if (value === null || !Number.isFinite(value)) throw new OdeError(`${name(p.m)}'s starting value isn't a real number`);
+            return value;
+        });
+        const scopes = prepared.map((p) => scopeFor(p.reads, {}));
+        const movingIds = [...moving].filter((b) => b !== timeId);
+
+        // everything the solution depends on, so a kept one is only reused
+        // when it's still right
+        const key = JSON.stringify([
+            members.map((m) => [nodes[m].latex, nodes[m].variable]),
+            prepared.map((p) => p.reads.map(([symbol, r]) => [symbol, r.state, r.moving, r.fixed && fixedValue(r.fixed)])),
+            y0,
+            time,
+            start,
+            movingIds.map((b) => [nodes[b].latex, inputsOf(nodes, nodes[b]).map((i) => [i.variable, i.id, moving.has(i.id) ? null : fixedValue(i.id)])]),
+        ]);
+        let solution = solutions.get(key);
+        if (!solution) {
+            const rates = (t, y) => {
+                let pins = null;
+                const movingValue = (b) => {
+                    if (!pins) {
+                        pins = { ...overrides, [timeId]: t };
+                        members.forEach((m, i) => {
+                            pins[m] = y[i];
+                        });
+                    }
+                    const value = evaluateSubtree(nodes, b, pins)[b];
+                    const number = value === undefined ? null : toReal(value);
+                    if (number === null) throw new OdeError(`${nodes[b].variable} isn't a real number at ${time} = ${Number(t.toPrecision(4))}`);
+                    return number;
+                };
+                return prepared.map((p, i) => {
+                    const scope = scopes[i];
+                    scope[time] = t;
+                    p.reads.forEach(([symbol, r]) => {
+                        if (r.state !== undefined) scope[symbol] = y[r.state];
+                        else if (r.moving !== undefined) scope[symbol] = valueOfRead(r, movingValue(r.moving));
+                    });
+                    const value = toReal(p.parsed.compiled.evaluate(scope));
+                    return value === null ? NaN : value;
+                });
+            };
+            solution = createSolution(rates, start, y0, members.map(name));
+            if (solutions.size > 30) solutions.delete(solutions.keys().next().value);
+            solutions.set(key, solution);
+        }
+        const value = solution.at(T)[memberIndex.get(id)];
+        return { value, at: `${time} = ${formatValue(T)}` };
+    } catch (err) {
+        return { kind: "eval", error: friendlyError(err.message) };
+    }
+};
+
+// Whether `fromId` reads `id` through ordinary cards only (a loop through a
+// rate card is fine: it's solved step by step).
+const loopsBack = (nodes, fromId, id) => {
+    const seen = new Set([fromId]);
+    const queue = [fromId];
+    while (queue.length) {
+        const next = queue.shift();
+        if (next === id) return true;
+        if (rateOf(nodes[next])) continue;
+        inputsOf(nodes, nodes[next]).forEach((input) => {
+            if (!seen.has(input.id)) {
+                seen.add(input.id);
+                queue.push(input.id);
+            }
+        });
+    }
+    return false;
+};
+
 export const evaluateAll = (state) => {
     const { nodes } = state;
     const results = {};
@@ -806,6 +1063,23 @@ export const evaluateAll = (state) => {
         const readable = !parsed.empty && !parsed.error;
         const strayLinks = [];
 
+        // A rate card's value comes from solving its system, not from its
+        // inputs' results, so it's settled first: cards of the system that
+        // use each other then find it already worked out.
+        const rate = rateOf(node);
+        if (rate) {
+            const outcome = rateOutcome(nodes, id);
+            const { value, at, ...rest } = outcome;
+            Object.assign(
+                result,
+                { missing: [], strayLinks },
+                value !== undefined ? { value, display: displayOf(value), rateAt: at } : rest,
+                { evaluated: true }
+            );
+            used.add(rate.time);
+            parseValues(rate.initial).symbols.forEach((name) => used.add(name));
+        }
+
         inputs.forEach((input) => {
             const duplicate = byName.get(input.variable) !== input.id;
             const unused = readable && !used.has(input.variable);
@@ -816,6 +1090,11 @@ export const evaluateAll = (state) => {
             }
             evaluateNode(input.id);
         });
+
+        if (rate) {
+            inProgress.delete(id);
+            return result;
+        }
 
         const finish = (fields) => {
             Object.assign(result, { missing: [], strayLinks }, fields, { evaluated: true });
@@ -855,7 +1134,18 @@ export const evaluateAll = (state) => {
             if (!found) continue;
             const inputResult = evaluateNode(found.id);
             if (inputResult.error !== undefined) {
-                return finish({ kind: "child", error: `Waiting on ${found.base || name}` });
+                // ordinary cards in a loop (left when rate was turned off)
+                // would just wait on each other forever
+                const other = found.base || name;
+                if (loopsBack(nodes, found.id, id)) {
+                    return finish({
+                        kind: "eval",
+                        error: node.variable
+                            ? `${node.variable} and ${other} use each other: only rate cards can loop, so turn one into a rate card or remove a link`
+                            : `${other} uses this card back: only rate cards can loop`,
+                    });
+                }
+                return finish({ kind: "child", error: `Waiting on ${other}` });
             }
             try {
                 scope[name] = inputValue(found, inputResult.value);
@@ -928,6 +1218,7 @@ export const evaluateSubtree = (nodes, rootId, overrides = {}) => {
         values[id] = undefined;
 
         const node = nodes[id];
+        if (rateOf(node)) return (values[id] = rateOutcome(nodes, id, overrides).value);
         const parsed = parseCard(node);
         if (parsed.empty || parsed.error) return undefined;
 

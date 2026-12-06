@@ -49,6 +49,12 @@ export const dependencyIds = (nodes, id) => {
 export const dependsOn = (nodes, fromId, targetId) =>
     dependencyIds(nodes, fromId).includes(targetId);
 
+// Whether `sourceId` can feed `consumerId`: not if that makes a loop, unless
+// a rate card is in it (x′ = −y, y′ = x: rate cards may use each other,
+// since each is worked out from where the other was a moment before).
+export const canFeed = (nodes, sourceId, consumerId) =>
+    !dependsOn(nodes, sourceId, consumerId) || Boolean(nodes[sourceId].rate || nodes[consumerId].rate);
+
 // Cards that use `id` as a variable: its parent and any card linking to it.
 export const consumersOf = (nodes, id) =>
     Object.values(nodes)

@@ -189,6 +189,13 @@ const STROKE_PATHS = {
             <path d="M12 7v5l3 2" />
         </>
     ),
+    // a curve and its tangent: dx/dt
+    rate: (
+        <>
+            <path d="M3 19c5 0 7-12 18-12" />
+            <path d="M7 7l9 9" strokeDasharray="2 2.5" />
+        </>
+    ),
     list: (
         <>
             <path d="M9 6h11M9 12h11M9 18h11" />

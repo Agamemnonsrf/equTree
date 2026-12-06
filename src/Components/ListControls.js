@@ -13,7 +13,7 @@ const RULE_PAGE = 20;
 
 // A small field that only passes on values `parse` accepts; while what's
 // typed isn't one yet ("-", ""), it keeps it without changing the card.
-const SettingField = ({ value, parse, onChange, label, width }) => {
+export const SettingField = ({ value, parse, onChange, label, width }) => {
     const [text, setText] = React.useState(String(value));
     React.useEffect(() => {
         setText((current) => (parse(current) === value ? current : String(value)));

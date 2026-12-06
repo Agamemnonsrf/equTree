@@ -7,6 +7,8 @@ import { Icon } from "./Icons";
 import { InlineRename } from "./InlineRename";
 import { DEFAULT_LIST } from "../lib/lists";
 import { ListDrawer, ListName, ListSettings, ListValuesField, listFromHint } from "./ListControls";
+import { RateHeader, RateStart } from "./RateControls";
+import { DEFAULT_RATE } from "../lib/rates";
 import { ResizeHandle } from "./ResizeHandle";
 import { VarPopup, nameError } from "./VarPopup";
 
@@ -72,6 +74,7 @@ const EquCardView = ({
     const [showItems, setShowItems] = React.useState(false);
     const isList = Boolean(node.list);
     const valuesList = isList && node.list.mode === "values";
+    const isRate = Boolean(node.rate);
     const toggleOnModClick = useModClickSelect(node.id, actions);
 
     // the card's width as last laid out, which is where a resize starts from
@@ -123,7 +126,7 @@ const EquCardView = ({
             el.removeEventListener("transitionend", onEnd);
             clearTimeout(fallback);
         };
-    }, [result.display, result.error, node.latex, isList, valuesList, showItems]);
+    }, [result.display, result.error, node.latex, isList, valuesList, isRate, showItems]);
 
     // Keep touches on a card from panning the canvas; mouse presses are
     // stopped through onMouseDown below.
@@ -314,6 +317,14 @@ const EquCardView = ({
                 </>
             );
         }
+        if (result.display !== undefined && result.rateAt) {
+            return (
+                <>
+                    <span className="result-value">= {result.display}</span>
+                    <span className="rate-at">at {result.rateAt}</span>
+                </>
+            );
+        }
         if (result.display !== undefined) {
             return <span className="result-value">= {result.display}</span>;
         }
@@ -416,7 +427,8 @@ const EquCardView = ({
                     {valuesList ? (
                         <ListValuesField node={node} locked={locked} actions={actions} />
                     ) : (
-                        <div className="equ-field-container" onMouseDown={focusField}>
+                        <div className={`equ-field-container ${isRate ? "rate-row" : ""}`} onMouseDown={focusField}>
+                            {isRate && <RateHeader node={node} locked={locked} actions={actions} />}
                             <div
                                 ref={equationRef}
                                 className={`equ-field ${locked ? "locked" : ""}`}
@@ -442,6 +454,8 @@ const EquCardView = ({
                         </div>
                     )}
 
+                    {isRate && <RateStart node={node} locked={locked} actions={actions} />}
+
                     <div className="result">{renderResult()}</div>
                     {result.list && <ListDrawer open={showItems} name={label} value={result.value} />}
 
@@ -451,6 +465,29 @@ const EquCardView = ({
                             {result.missing.map((name) => {
                                 const hint = result.listHints && result.listHints[name];
                                 const list = hint && listFromHint(hint);
+                                // a rate card's rule can use another rate card of the same name
+                                const partner = isRate && actions.rateCardFor(node.id, name);
+                                if (partner) {
+                                    return (
+                                        <span key={name} className="chip-split">
+                                            <button
+                                                className="chip chip-partner"
+                                                aria-label={`Use the ${name} card: they'll change together`}
+                                                title={`Use the ${name} card: they'll change together`}
+                                                onClick={() => actions.link(partner, node.id, name)}
+                                            >
+                                                ↔ {name}
+                                            </button>
+                                            <button
+                                                className="chip chip-remove"
+                                                aria-label={`Remove ${name} from the equation`}
+                                                onClick={() => actions.removeFromEquation(node.id, name)}
+                                            >
+                                                ×
+                                            </button>
+                                        </span>
+                                    );
+                                }
                                 return (
                                     <span key={name} className="chip-split">
                                         <button
@@ -510,6 +547,20 @@ const EquCardView = ({
                     >
                         <Icon name="chart" />
                     </button>
+                    {!locked && !isRoot && (calculus || isRate) && (
+                        <button
+                            className={`icon-btn ${isRate ? "icon-btn-on" : ""}`}
+                            onClick={() => actions.setRate(node.id, isRate ? null : DEFAULT_RATE)}
+                            aria-pressed={isRate}
+                            aria-label={
+                                isRate
+                                    ? "Make this a plain equation again"
+                                    : `Define ${node.variable} by how fast it changes: d${node.variable}/dt = …`
+                            }
+                        >
+                            <Icon name="rate" />
+                        </button>
+                    )}
                     {!locked && !isRoot && (
                         <button
                             className={`icon-btn ${isList ? "icon-btn-on" : ""}`}

@@ -1485,6 +1485,11 @@ textarea {
     stroke-width: 2;
 }
 
+.plot-dot.plot-dot-start {
+    fill: var(--surface);
+    stroke-width: 2.5;
+}
+
 .plot-message {
     position: absolute;
     inset: 0;
@@ -3709,4 +3714,95 @@ button.list-item-more:hover {
 .tool-split .tool-btn-guide svg {
     width: 16px;
     height: 16px;
+}
+
+/* ---------- Rate cards (dx/dt = rule, x(0) = 1) ---------- */
+
+.equ-field-container.rate-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.rate-row .equ-field {
+    flex: 1;
+    min-width: 0;
+}
+
+.rate-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    cursor: default;
+    font-family: "Times New Roman", serif;
+    font-size: 20px;
+    color: var(--text);
+}
+
+.rate-fraction {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.15;
+}
+
+.rate-fraction-top {
+    padding: 0 3px 2px;
+    border-bottom: 1.5px solid currentColor;
+}
+
+.rate-fraction-bottom {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding-top: 3px;
+}
+
+.rate-fraction-bottom .list-field {
+    font-family: inherit;
+    font-style: italic;
+    font-size: 16px;
+    padding: 1px 2px;
+}
+
+.rate-equals {
+    font-size: 20px;
+}
+
+.rate-start {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    margin-top: 8px;
+    font-family: "Times New Roman", serif;
+    font-size: 18px;
+    color: var(--text);
+}
+
+.rate-start .list-field {
+    font-family: "Rubik", sans-serif;
+    font-size: 14px;
+}
+
+.rate-start .rate-initial {
+    margin-left: 4px;
+    min-width: 2.6em;
+}
+
+.rate-start-locked {
+    color: var(--text-muted);
+    font-size: 16px;
+}
+
+.rate-at {
+    margin-left: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.chip.chip-partner {
+    background-color: var(--accent);
 }

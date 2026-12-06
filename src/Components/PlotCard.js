@@ -340,7 +340,7 @@ const PlotCardView = ({
         const xTicks = niceTicks(x0, x1, Math.max(2, Math.floor(innerW / 80)));
         const yTicks = niceTicks(y0, y1, Math.max(3, Math.floor(innerH / 32)));
         const clipId = `clip-${plot.id}`;
-        const hovered = hover ? valuesAt(actions.getDoc(), plot, model, hover.x) : null;
+        const hovered = hover && !model.phase ? valuesAt(actions.getDoc(), plot, model, hover.x) : null;
 
         svgContent = (
             <>
@@ -385,6 +385,21 @@ const PlotCardView = ({
                             d={linePath(line.xs, line.ys, toX, toY, span)}
                         />
                     ))}
+                    {/* where a phase portrait's path starts */}
+                    {model.startPoint &&
+                        model.startPoint.x !== null &&
+                        model.lines.map((line, k) =>
+                            model.startPoint.ys[k] === null ? null : (
+                                <circle
+                                    key={`${line.id}-start`}
+                                    className="plot-dot plot-dot-start"
+                                    style={{ stroke: colorVar(line.color) }}
+                                    cx={toX(model.startPoint.x)}
+                                    cy={toY(model.startPoint.ys[k])}
+                                    r="4"
+                                />
+                            )
+                        )}
                     {/* today's values (with any sliders applied) */}
                     {!hovered &&
                         model.current.x !== null &&
@@ -446,7 +461,7 @@ const PlotCardView = ({
     }
 
     const onChartHover = (e) => {
-        if (!drawable || liveView) return;
+        if (!drawable || liveView || model.phase) return;
         const rect = chartRef.current.getBoundingClientRect();
         const px = ((e.clientX - rect.left) / rect.width) * width;
         const py = ((e.clientY - rect.top) / rect.height) * height;
@@ -459,7 +474,9 @@ const PlotCardView = ({
     const readout = first ? (
         <span className="plot-readout">
             <span className="muted">● </span>
-            {`${model.xLabel} = ${formatNumber(model.current.x)} → ${first.label} = ${formatNumber(model.current.ys[0])}`}
+            {model.phase
+                ? `at ${model.phase.time} = ${formatNumber(model.phase.to)}: ${model.xLabel} = ${formatNumber(model.current.x)}, ${first.label} = ${formatNumber(model.current.ys[0])}`
+                : `${model.xLabel} = ${formatNumber(model.current.x)} → ${first.label} = ${formatNumber(model.current.ys[0])}`}
             {changedSliders > 0 && <span className="muted"> (held values)</span>}
         </span>
     ) : (
@@ -515,7 +532,15 @@ const PlotCardView = ({
                             />
                         </div>
                     )}
-                    {xTitle && lines.length > 0 && (
+                    {xTitle && model.phase && (
+                        <span className="plot-caption">
+                            <b>{yTitle}</b> against <b>{xTitle}</b> as <b>{model.phase.time}</b> runs from{" "}
+                            {formatNumber(model.phase.from)}
+                            {model.phase.to !== null && ` to ${formatNumber(model.phase.to)}`}
+                            <span className="muted"> (○ start, ● end)</span>
+                        </span>
+                    )}
+                    {xTitle && !model.phase && lines.length > 0 && (
                         <span className="plot-caption">
                             <b>{yTitle}</b> as <b>{xTitle}</b> changes
                             {heldNames && `, with ${heldNames} held at the values below`}

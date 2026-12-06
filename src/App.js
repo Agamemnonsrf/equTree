@@ -13,7 +13,7 @@ import { defaultPlotFor } from "./lib/plot";
 import { removeVariable } from "./lib/latexEdit";
 import { copyItems, pasteClip } from "./lib/clipboard";
 import { ConfirmDialog } from "./Components/ConfirmDialog";
-import { consumersOf, dependencyIds, dependsOn, inputsOf, nodeLabel } from "./lib/tree";
+import { canFeed, consumersOf, dependencyIds, inputsOf, nodeLabel } from "./lib/tree";
 import {
     allItemIds,
     boundingBox,
@@ -41,6 +41,7 @@ const sameResult = (a, b) =>
     (a.missing || []).join() === (b.missing || []).join() &&
     (a.strayLinks || []).join() === (b.strayLinks || []).join() &&
     a.listSig === b.listSig &&
+    a.rateAt === b.rateAt &&
     JSON.stringify(a.listHints || {}) === JSON.stringify(b.listHints || {}) &&
     (a.unusedInputs || []).map((i) => i.id).join() ===
         (b.unusedInputs || []).map((i) => i.id).join();
@@ -53,7 +54,7 @@ const mathKeyOf = (nodes) =>
             (n) =>
                 `${n.id}|${n.variable}|${n.latex}|${n.children.join(",")}|${(n.links || [])
                     .map((l) => `${l.id}:${l.variable}`)
-                    .join(",")}|${n.list ? JSON.stringify(n.list) : ""}|${n.formerIndex || ""}`
+                    .join(",")}|${n.list ? JSON.stringify(n.list) : ""}|${n.formerIndex || ""}|${n.rate ? JSON.stringify(n.rate) : ""}`
         )
         .join(";");
 
@@ -307,7 +308,7 @@ function App() {
             const consumer = nodes[consumerId];
             if (!nodes[sourceId] || !consumer || sourceId === consumerId) return false;
             if (inputsOf(nodes, consumer).some((input) => input.id === sourceId)) return false;
-            return !dependsOn(nodes, sourceId, consumerId);
+            return canFeed(nodes, sourceId, consumerId);
         };
 
         const link = (sourceId, consumerId, variable) => {
@@ -786,6 +787,18 @@ function App() {
             setLatex: (id, latex) => dispatch({ type: "SET_LATEX", id, latex }),
             // list: settings to change, or null to make the card a single value
             setList: (id, list) => dispatch({ type: "SET_LIST", id, list }),
+            // rate: settings to change, or null to make the card a plain equation
+            setRate: (id, rate) => dispatch({ type: "SET_RATE", id, rate }),
+            // The rate card named `name` in `id`'s tree that `id` (a rate
+            // card) could use, so x′ = −y can be joined to the y card.
+            rateCardFor: (id, name) => {
+                const { nodes } = getDoc();
+                const card = nodes[id];
+                const partner = Object.values(nodes).find(
+                    (n) => n.id !== id && n.rate && n.variable === name && n.treeId === card.treeId
+                );
+                return partner && canLink(partner.id, id) ? partner.id : null;
+            },
             moveItem: (id, x, y) => dispatch({ type: "MOVE", id, x, y }),
             moveItems: (positions) => dispatch({ type: "SET_POSITIONS", positions }),
             branchIds,

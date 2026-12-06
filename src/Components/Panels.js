@@ -409,6 +409,13 @@ const CalculusGuide = () => (
                 <Keys>lim</Keys>, <Keys>_</Keys>, <Keys>x-&gt;0</Keys> (or <Keys>x-&gt;infty</Keys>),{" "}
                 <Keys>→</Keys>, then the expression.
             </dd>
+            <dt>Differential equations</dt>
+            <dd>
+                Click a card's rate button to write how fast it changes instead of what it is: dx/dt ={" "}
+                <Keys>-y</Keys>, starting at x(0) = <Keys>1</Keys>. Rate cards can use each other (with{" "}
+                <Keys>↔</Keys> for the one that loops back), and a card t says how long to run. Plot
+                against t, or pick another rate card as the x-axis to see the path (a phase portrait).
+            </dd>
         </dl>
         <div className="guide-example">
             <span className="guide-example-title">Example: Faraday's law</span>

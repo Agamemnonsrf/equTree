@@ -1,7 +1,7 @@
 import React from "react";
 import uuid from "react-uuid";
 import { Context } from "../context/context";
-import { dependsOn, getSubtreeIds, inputsOf } from "../lib/tree";
+import { canFeed, getSubtreeIds, inputsOf } from "../lib/tree";
 import { DEFAULT_SETTINGS, legacySettings, normalizeSettings } from "../lib/settings";
 
 export { getSubtreeIds };
@@ -297,12 +297,25 @@ export const docReducer = (doc, action) => {
                 },
             };
         }
+        // Makes a card a rate card (see lib/rates.js), changes its settings,
+        // or (with rate: null) makes it a plain equation again. A rate card
+        // isn't a list, and the other way round.
+        case "SET_RATE": {
+            if (!doc.nodes[action.id]) return doc;
+            return updateItem(doc, action.id, (n) => {
+                const { rate, list, formerIndex, ...rest } = n;
+                if (action.rate) return { ...rest, rate: { ...rate, ...action.rate } };
+                // the time letter left in the rule stays needed, like a list's
+                const time = (rate && rate.time) || "t";
+                return usesLetter(n.latex, time) ? { ...rest, formerIndex: time } : rest;
+            });
+        }
         // Turns a card into a list (see lib/lists.js), changes its settings,
         // or (with list: null) makes it a single value again.
         case "SET_LIST": {
             if (!doc.nodes[action.id]) return doc;
             return updateItem(doc, action.id, (n) => {
-                const { list, formerIndex, ...rest } = n;
+                const { list, formerIndex, rate, ...rest } = n;
                 if (action.list) return { ...rest, list: { ...list, ...action.list } };
                 // the rule's letter (i) would quietly turn into √-1 or the
                 // like: it stays a variable the card needs until it's gone
@@ -362,7 +375,7 @@ export const docReducer = (doc, action) => {
                 (input) => input.id === sourceId
             );
             // the source can't depend on the card it feeds
-            if (alreadyFeeds || dependsOn(doc.nodes, sourceId, consumerId)) return doc;
+            if (alreadyFeeds || !canFeed(doc.nodes, sourceId, consumerId)) return doc;
             return updateItem(doc, consumerId, (n) => ({
                 ...n,
                 links: [...(n.links || []), { id: sourceId, variable }],
@@ -581,6 +594,8 @@ export const historyReducer = (state, action) => {
                     ? `latex:${action.id}`
                     : action.type === "SET_LIST" && action.list
                     ? `list:${action.id}`
+                    : action.type === "SET_RATE" && action.rate
+                    ? `rate:${action.id}`
                     : null;
             const at = action.at || 0;
             const coalesce =
