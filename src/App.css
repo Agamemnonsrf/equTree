@@ -2012,7 +2012,7 @@ textarea {
 
 .slider-row {
     display: grid;
-    grid-template-columns: minmax(40px, 90px) 1fr 70px 28px;
+    grid-template-columns: minmax(40px, 90px) 1fr 70px 28px 28px;
     align-items: center;
     gap: 8px;
 }
@@ -2043,6 +2043,17 @@ textarea {
 
 .slider-reset {
     font-size: 15px;
+}
+
+.slider-whole {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.slider-whole.on {
+    color: var(--accent);
+    background: var(--accent-soft);
 }
 
 .link-btn {

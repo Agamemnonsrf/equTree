@@ -41,10 +41,13 @@ const NumberField = ({ value, onCommit, label }) => {
 
 // One of the other inputs, held at a fixed value while x varies. It starts at
 // the card's own value; moving it changes the plot only, and the reset button
-// goes back to the card's value.
-const Slider = ({ slider, onChange }) => {
-    const [lo, hi] = slider.range;
-    const shown = slider.value === null ? 0 : Number(slider.value.toPrecision(4));
+// goes back to the card's value. Locked to whole numbers, it steps by 1.
+const Slider = ({ slider, whole, onChange, onToggleWhole }) => {
+    const [lo, hi] = whole
+        ? [Math.floor(slider.range[0]), Math.max(Math.ceil(slider.range[1]), Math.floor(slider.range[0]) + 1)]
+        : slider.range;
+    const shown = slider.value === null ? 0 : Number(slider.value.toPrecision(whole ? 15 : 4));
+    const set = (value) => onChange(whole && value !== undefined ? Math.round(value) : value);
     return (
         <div className={`slider-row ${slider.changed ? "changed" : ""}`}>
             <span className="slider-label">
@@ -57,16 +60,25 @@ const Slider = ({ slider, onChange }) => {
                 type="range"
                 min={lo}
                 max={hi}
-                step={(hi - lo) / 200}
+                step={whole ? 1 : (hi - lo) / 200}
                 value={slider.value ?? 0}
-                onChange={(e) => onChange(Number(e.target.value))}
+                onChange={(e) => set(Number(e.target.value))}
                 aria-label={`${slider.label}, held at`}
             />
             <NumberField
                 label={`${slider.label} value`}
                 value={shown}
-                onCommit={(value) => onChange(value === null ? undefined : value)}
+                onCommit={(value) => set(value === null ? undefined : value)}
             />
+            <button
+                className={`icon-btn icon-btn-small slider-whole ${whole ? "on" : ""}`}
+                onClick={onToggleWhole}
+                aria-pressed={whole}
+                aria-label={`Whole numbers only for ${slider.label}`}
+                title={whole ? "Whole numbers only (click to allow any value)" : "Lock to whole numbers"}
+            >
+                ℤ
+            </button>
             <button
                 className="icon-btn icon-btn-small slider-reset"
                 onClick={() => onChange(undefined)}
@@ -313,6 +325,21 @@ const PlotCardView = ({
         if (value === undefined) delete overrides[id];
         else overrides[id] = value;
         actions.setPlotOverrides(plot.id, overrides);
+    };
+    // sliders locked to whole numbers; locking one rounds where it is now
+    const wholeIds = new Set(plot.whole || []);
+    const toggleWhole = (slider) => {
+        if (wholeIds.has(slider.id)) {
+            update({ whole: [...wholeIds].filter((id) => id !== slider.id) });
+            return;
+        }
+        const changes = { whole: [...wholeIds, slider.id] };
+        const rounded = slider.value === null ? null : Math.round(slider.value);
+        if (rounded !== null && rounded !== slider.value) {
+            changes.overrides = { ...(plot.overrides || {}), [slider.id]: rounded };
+            if (!plot.view && domain) changes.view = domain;
+        }
+        update(changes);
     };
     const changedSliders = (model.sliders || []).filter((s) => s.changed).length;
 
@@ -634,7 +661,13 @@ const PlotCardView = ({
                             )}
                         </div>
                         {model.sliders.map((slider) => (
-                            <Slider key={slider.id} slider={slider} onChange={(value) => setSlider(slider.id, value)} />
+                            <Slider
+                                key={slider.id}
+                                slider={slider}
+                                whole={wholeIds.has(slider.id)}
+                                onChange={(value) => setSlider(slider.id, value)}
+                                onToggleWhole={() => toggleWhole(slider)}
+                            />
                         ))}
                     </div>
                 )}

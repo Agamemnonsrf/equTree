@@ -101,6 +101,7 @@ export const pasteClip = (doc, clip, { at, newId }) => {
             xId: plot.xId ? nodeRef(plot.xId) : null,
             series: series.length ? series : [targetId],
             extra: keep(plot.extra),
+            whole: keep(plot.whole),
             overrides: Object.fromEntries(
                 Object.entries(plot.overrides || {})
                     .map(([nodeId, value]) => [nodeRef(nodeId), value])

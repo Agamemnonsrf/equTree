@@ -19,7 +19,8 @@ export { getSubtreeIds };
 //                    variable, latex, x, y, w, h, editing, list? } },
 // (`list` makes a card stand for many values x_1 … x_n, see lib/lists.js)
 //   plots: { [id]: { id, targetId, xId, series: [ids], extra: [ids],
-//                    overrides: { [id]: number }, view: { x0, x1, y0, y1 } | null,
+//                    overrides: { [id]: number }, whole: [ids of whole-number sliders],
+//                    view: { x0, x1, y0, y1 } | null,
 //                    x, y, w, h } },
 // (see lib/plot.js; a plot's `extra` cards were dragged onto it to be drawn too)
 //   view: { scale, positionX, positionY } | null,
@@ -143,6 +144,7 @@ const prunePlots = (plots, nodes) =>
                         xId: nodes[upgraded.xId] ? upgraded.xId : null,
                         series: keep(upgraded.series),
                         extra: keep(upgraded.extra),
+                        whole: keep(upgraded.whole),
                         overrides: Object.fromEntries(
                             Object.entries(upgraded.overrides || {}).filter(([s]) => nodes[s])
                         ),
